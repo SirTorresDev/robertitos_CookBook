@@ -1,5 +1,12 @@
+import { Platform } from 'react-native';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getFirestore, initializeFirestore, Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  Firestore,
+} from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
@@ -31,11 +38,26 @@ export function getFirebaseDb(): Firestore | null {
     }
     if (!dbInstance) {
       try {
-        dbInstance = initializeFirestore(appInstance, {
-          ignoreUndefinedProperties: true,
-        });
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && 'indexedDB' in window) {
+          dbInstance = initializeFirestore(appInstance, {
+            ignoreUndefinedProperties: true,
+            localCache: persistentLocalCache({
+              tabManager: persistentMultipleTabManager(),
+            }),
+          });
+        } else {
+          dbInstance = initializeFirestore(appInstance, {
+            ignoreUndefinedProperties: true,
+          });
+        }
       } catch {
-        dbInstance = getFirestore(appInstance);
+        try {
+          dbInstance = initializeFirestore(appInstance, {
+            ignoreUndefinedProperties: true,
+          });
+        } catch {
+          dbInstance = getFirestore(appInstance);
+        }
       }
     }
     return dbInstance;
