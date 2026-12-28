@@ -1,9 +1,17 @@
 :root {
-  --font-display:
-    Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
-    Segoe UI Symbol, Noto Color Emoji;
+  --color-background: #f7f3ee;
+  --color-surface: #ffffff;
+  --color-surface-warm: #faf7f0;
+  --color-text-primary: #1e1915;
+  --color-text-secondary: #645a52;
+  --color-text-tertiary: #74685e;
+  --color-accent-warm: #c4532b;
+  --color-accent-warm-text: #a33e1b;
+  --color-gold: #c08a3e;
+  --font-display: 'Fraunces_700Bold', 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, ui-sans-serif,
+    system-ui, sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
-  --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
-  --font-serif: Georgia, 'Times New Roman', serif;
 }

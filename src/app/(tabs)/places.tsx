@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  SafeAreaView,
   Alert,
   Platform,
   TextInput,
@@ -12,11 +11,15 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
+  FadeIn,
   FadeInDown,
+  FadeOutUp,
   LinearTransition,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import { useCookBookStore } from '@/store/useCookBookStore';
 import {
@@ -25,8 +28,10 @@ import {
   GourmetProduct,
   ProductCategory,
 } from '@/types/cookbook';
-import { AppleTheme } from '@/constants/appleTheme';
+import { AppleSprings, AppleTheme } from '@/constants/appleTheme';
 import { ApplePressable } from '@/components/ApplePressable';
+import { CrossfadeIcon } from '@/components/InteractionCraft';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { AppleHaptics } from '@/core/haptics';
 import {
   openInGoogleMapsApp,
@@ -59,6 +64,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
 ];
 
 export default function PlacesAndProductsScreen() {
+  const reducedMotion = useReducedMotion();
   const places = useCookBookStore((s) => s.places);
   const deletePlace = useCookBookStore((s) => s.deletePlace);
   const addPlace = useCookBookStore((s) => s.addPlace);
@@ -83,6 +89,8 @@ export default function PlacesAndProductsScreen() {
   const [placeMustOrder, setPlaceMustOrder] = useState('');
   const [placePriceLevel, setPlacePriceLevel] = useState<'€' | '€€' | '€€€' | '€€€€'>('€€');
   const [placeReview, setPlaceReview] = useState('');
+  const [placeNameError, setPlaceNameError] = useState(false);
+  const [placeAddressError, setPlaceAddressError] = useState(false);
 
   // ==================== ESTADO PRODUCTOS ====================
   const [productSearch, setProductSearch] = useState('');
@@ -104,12 +112,12 @@ export default function PlacesAndProductsScreen() {
 
   // ==================== HANDLERS SITIOS ====================
   const handleAddPlace = async () => {
-    if (!placeName.trim()) {
-      Alert.alert('Falta el nombre', 'Introduce el nombre del restaurante o tienda.');
-      return;
-    }
-    if (!placeAddress.trim()) {
-      Alert.alert('Falta la dirección', 'Introduce una calle o dirección para abrir en Google Maps.');
+    const missingName = !placeName.trim();
+    const missingAddress = !placeAddress.trim();
+    setPlaceNameError(missingName);
+    setPlaceAddressError(missingAddress);
+    if (missingName || missingAddress) {
+      AppleHaptics.medium();
       return;
     }
 
@@ -387,113 +395,42 @@ export default function PlacesAndProductsScreen() {
   }, [products, selectedProductCategory, productSearch]);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
         {/* ========================================================= */}
-        {/* SELECTOR DE PESTAÑAS EDITORIAL (SITIOS VS PRODUCTOS)     */}
+        {/* SELECTOR DE PESTAÑAS EDITORIAL UNIFICADO                  */}
         {/* ========================================================= */}
-        <View style={styles.segmentContainer}>
-          <ApplePressable
-            scaleTo={0.97}
-            onPress={() => {
-              AppleHaptics.selection();
-              setActiveTab('places');
-            }}
-            style={[
-              styles.segmentBtn,
-              activeTab === 'places' && styles.segmentBtnActive,
-            ]}>
-            <View style={styles.segmentIconWrap}>
-              <Ionicons
-                name="location-outline"
-                size={15}
-                color={
-                  activeTab === 'places'
-                    ? AppleTheme.colors.textPrimary
-                    : AppleTheme.colors.textSecondary
-                }
-              />
-            </View>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.segmentText,
-                activeTab === 'places' && styles.segmentTextActive,
-              ]}>
-              Sitios
-            </Text>
-            <View
-              style={[
-                styles.segmentTag,
-                activeTab === 'places' && styles.segmentTagActive,
-              ]}>
-              <Text
-                style={[
-                  styles.segmentTagText,
-                  activeTab === 'places' && styles.segmentTagTextActive,
-                ]}>
-                {places.length}
-              </Text>
-            </View>
-          </ApplePressable>
-
-          <ApplePressable
-            scaleTo={0.97}
-            onPress={() => {
-              AppleHaptics.selection();
-              setActiveTab('products');
-            }}
-            style={[
-              styles.segmentBtn,
-              activeTab === 'products' && styles.segmentBtnActive,
-            ]}>
-            <View style={styles.segmentIconWrap}>
-              <Ionicons
-                name="pricetag-outline"
-                size={15}
-                color={
-                  activeTab === 'products'
-                    ? AppleTheme.colors.accentWarm
-                    : AppleTheme.colors.textSecondary
-                }
-              />
-            </View>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.segmentText,
-                activeTab === 'products' && styles.segmentTextActive,
-              ]}>
-              Productos
-            </Text>
-            <View
-              style={[
-                styles.segmentTag,
-                activeTab === 'products' && styles.segmentTagActive,
-              ]}>
-              <Text
-                style={[
-                  styles.segmentTagText,
-                  activeTab === 'products' && styles.segmentTagTextActive,
-                ]}>
-                {products.length}
-              </Text>
-            </View>
-          </ApplePressable>
-        </View>
+        <SegmentedControl
+          options={[
+            {
+              key: 'places',
+              label: 'Sitios',
+              icon: 'location-outline',
+              badge: places.length,
+            },
+            {
+              key: 'products',
+              label: 'Productos',
+              icon: 'pricetag-outline',
+              activeIconColor: AppleTheme.colors.accentWarm,
+              badge: products.length,
+            },
+          ]}
+          value={activeTab}
+          onChange={setActiveTab}
+          style={styles.segmentWrap}
+        />
 
         {/* ========================================================= */}
         {/* VISTA 1: RESTAURANTES Y SITIOS                           */}
         {/* ========================================================= */}
         {activeTab === 'places' && (
-          <View>
-            <Animated.View
-              entering={FadeInDown.duration(400).springify()}
-              style={styles.header}>
+          <Animated.View key="places-tab" entering={FadeIn.duration(AppleTheme.motion.micro)}>
+            <View style={styles.header}>
               <View style={styles.headerTopRow}>
                 <View style={styles.googleMapsBadge}>
                   <Ionicons name="navigate-circle" size={16} color={AppleTheme.colors.googleBlue} />
@@ -502,12 +439,17 @@ export default function PlacesAndProductsScreen() {
 
                 <ApplePressable
                   scaleTo={0.94}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={showAddPlaceForm ? 'Cerrar formulario de sitio' : 'Añadir nuevo sitio'}
                   onPress={() => {
                     AppleHaptics.selection();
+                    setPlaceNameError(false);
+                    setPlaceAddressError(false);
                     setShowAddPlaceForm((v) => !v);
                   }}
                   style={styles.newBtn}>
-                  <Ionicons
+                  <CrossfadeIcon
                     name={showAddPlaceForm ? 'close' : 'add'}
                     size={16}
                     color="#FFFFFF"
@@ -522,33 +464,54 @@ export default function PlacesAndProductsScreen() {
               <Text style={styles.subtitle}>
                 Restaurantes, mercados y lonjas clave para ingredientes y utensilios de alta cocina.
               </Text>
-            </Animated.View>
+            </View>
 
             {/* Formulario Desplegable para Añadir Sitio */}
             {showAddPlaceForm && (
               <Animated.View
-                entering={FadeInDown.duration(320).springify()}
+                entering={reducedMotion ? FadeIn.duration(150) : FadeInDown.duration(220)}
+                exiting={reducedMotion ? undefined : FadeOutUp.duration(180)}
                 style={styles.formCard}>
                 <View style={styles.formTitleRow}>
                   <Ionicons name="location" size={18} color={AppleTheme.colors.googleBlue} />
                   <Text style={styles.formTitle}>Guardar Nuevo Sitio o Proveedor</Text>
                 </View>
 
+                <Text style={styles.fieldLabel}>Nombre del sitio *</Text>
                 <TextInput
                   value={placeName}
-                  onChangeText={setPlaceName}
-                  placeholder="Nombre del sitio (ej. Pescaderías Coruñesas, DiverXO...)"
+                  onChangeText={(txt) => {
+                    setPlaceName(txt);
+                    if (txt.trim()) setPlaceNameError(false);
+                  }}
+                  placeholder="Ej. Pescaderías Coruñesas, DiverXO..."
                   placeholderTextColor={AppleTheme.colors.textTertiary}
-                  style={styles.input}
+                  accessibilityLabel="Nombre del sitio"
+                  style={[styles.input, placeNameError && styles.modalInputError]}
                 />
+                {placeNameError && (
+                  <Text style={styles.inputErrorText}>
+                    Introduce el nombre del restaurante o tienda.
+                  </Text>
+                )}
 
+                <Text style={styles.fieldLabel}>Dirección o calle *</Text>
                 <TextInput
                   value={placeAddress}
-                  onChangeText={setPlaceAddress}
-                  placeholder="Dirección o calle (para abrir en Google Maps)"
+                  onChangeText={(txt) => {
+                    setPlaceAddress(txt);
+                    if (txt.trim()) setPlaceAddressError(false);
+                  }}
+                  placeholder="Dirección para localizar en Google Maps"
                   placeholderTextColor={AppleTheme.colors.textTertiary}
-                  style={styles.input}
+                  accessibilityLabel="Dirección o calle"
+                  style={[styles.input, placeAddressError && styles.modalInputError]}
                 />
+                {placeAddressError && (
+                  <Text style={styles.inputErrorText}>
+                    Introduce una calle o dirección para abrir en Google Maps.
+                  </Text>
+                )}
 
                 <View style={styles.rowInputs}>
                   <TextInput
@@ -674,7 +637,13 @@ export default function PlacesAndProductsScreen() {
               {filteredPlaces.map((place) => (
                 <Animated.View
                   key={place.id}
-                  layout={LinearTransition.springify()}
+                  layout={
+                    reducedMotion
+                      ? undefined
+                      : LinearTransition.springify()
+                          .damping(AppleSprings.smooth.damping!)
+                          .stiffness(AppleSprings.smooth.stiffness!)
+                  }
                   style={styles.placeCard}>
                   <Image
                     source={{ uri: place.imageUrl }}
@@ -737,9 +706,12 @@ export default function PlacesAndProductsScreen() {
 
                       <ApplePressable
                         scaleTo={0.9}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Eliminar ${place.name}`}
                         onPress={() => handleDeletePlace(place)}
                         style={styles.deletePlaceBtn}>
-                        <Ionicons name="trash-outline" size={16} color={AppleTheme.colors.danger} />
+                        <Ionicons name="trash-outline" size={16} color={AppleTheme.colors.dangerText} />
                       </ApplePressable>
                     </View>
                   </View>
@@ -753,24 +725,33 @@ export default function PlacesAndProductsScreen() {
                   <Text style={styles.emptyStateSub}>
                     Pulsa «Añadir Sitio» arriba para registrar tus restaurantes o tiendas favoritas.
                   </Text>
+                  {selectedPlaceCategory !== 'Todos' && (
+                    <ApplePressable
+                      scaleTo={0.96}
+                      onPress={() => {
+                        AppleHaptics.selection();
+                        setSelectedPlaceCategory('Todos');
+                      }}
+                      style={styles.emptyResetBtn}>
+                      <Text style={styles.emptyResetText}>Ver todos los sitios</Text>
+                    </ApplePressable>
+                  )}
                 </View>
               )}
             </View>
-          </View>
+          </Animated.View>
         )}
 
         {/* ========================================================= */}
         {/* VISTA 2: PRODUCTOS Y MARCAS GOURMET                       */}
         {/* ========================================================= */}
         {activeTab === 'products' && (
-          <View>
-            <Animated.View
-              entering={FadeInDown.duration(400).springify()}
-              style={styles.header}>
+          <Animated.View key="products-tab" entering={FadeIn.duration(AppleTheme.motion.micro)}>
+            <View style={styles.header}>
               <View style={styles.headerTopRow}>
                 <View style={[styles.googleMapsBadge, { backgroundColor: AppleTheme.colors.accentWarmSoft }]}>
-                  <Ionicons name="basket-outline" size={15} color={AppleTheme.colors.accentWarm} />
-                  <Text style={[styles.googleMapsBadgeText, { color: AppleTheme.colors.accentWarm }]}>
+                  <Ionicons name="basket-outline" size={15} color={AppleTheme.colors.accentWarmText} />
+                  <Text style={[styles.googleMapsBadgeText, { color: AppleTheme.colors.accentWarmText }]}>
                     DESPENSA & MARCAS
                   </Text>
                 </View>
@@ -778,6 +759,9 @@ export default function PlacesAndProductsScreen() {
                 {/* Botón manual */}
                 <ApplePressable
                   scaleTo={0.94}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Añadir producto manualmente"
                   onPress={handleOpenAddProductModalManual}
                   style={[styles.newBtn, { backgroundColor: AppleTheme.colors.textPrimary }]}>
                   <Ionicons name="add" size={16} color="#FFFFFF" />
@@ -824,7 +808,7 @@ export default function PlacesAndProductsScreen() {
                   </View>
                 </ApplePressable>
               </View>
-            </Animated.View>
+            </View>
 
             {/* Buscador de Productos */}
             <View style={styles.searchWrapper}>
@@ -840,6 +824,9 @@ export default function PlacesAndProductsScreen() {
               {productSearch.length > 0 && (
                 <ApplePressable
                   scaleTo={0.9}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpiar búsqueda de productos"
                   onPress={() => setProductSearch('')}
                   style={styles.clearSearchBtn}>
                   <Ionicons name="close-circle" size={16} color={AppleTheme.colors.textTertiary} />
@@ -980,12 +967,15 @@ export default function PlacesAndProductsScreen() {
 
                       <ApplePressable
                         scaleTo={0.9}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Eliminar ${prod.name}`}
                         onPress={() => handleDeleteProduct(prod)}
                         style={styles.productDeleteBtn}>
                         <Ionicons
                           name="trash-outline"
                           size={15}
-                          color={AppleTheme.colors.danger}
+                          color={AppleTheme.colors.dangerText}
                         />
                       </ApplePressable>
                     </View>
@@ -1000,10 +990,22 @@ export default function PlacesAndProductsScreen() {
                   <Text style={styles.emptyStateSub}>
                     Pulsa «Añadir con Cámara» o «Desde Galería» para subir una foto de tu producto favorito y registrar su precio y tienda.
                   </Text>
+                  {(productSearch.trim().length > 0 || selectedProductCategory !== 'Todos') && (
+                    <ApplePressable
+                      scaleTo={0.96}
+                      onPress={() => {
+                        AppleHaptics.selection();
+                        setProductSearch('');
+                        setSelectedProductCategory('Todos');
+                      }}
+                      style={styles.emptyResetBtn}>
+                      <Text style={styles.emptyResetText}>Limpiar filtros</Text>
+                    </ApplePressable>
+                  )}
                 </View>
               )}
             </View>
-          </View>
+          </Animated.View>
         )}
       </ScrollView>
 
@@ -1013,16 +1015,22 @@ export default function PlacesAndProductsScreen() {
       <Modal
         visible={showProductModal}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setShowProductModal(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalOverlay}>
           <View style={styles.modalBackdropTap}>
-            <View style={styles.modalCard}>
+            <Animated.View
+              entering={
+                reducedMotion
+                  ? FadeIn.duration(160)
+                  : FadeInDown.duration(240)
+              }
+              style={styles.modalCard}>
               {/* Cabecera del modal */}
               <View style={styles.modalHeader}>
-                <View>
+                <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={styles.modalTitle}>
                     {editingProductId ? 'Modificar Producto' : 'Guardar Producto Gourmet'}
                   </Text>
@@ -1032,6 +1040,9 @@ export default function PlacesAndProductsScreen() {
                 </View>
                 <ApplePressable
                   scaleTo={0.9}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cerrar formulario de producto"
                   onPress={() => setShowProductModal(false)}
                   style={styles.modalCloseBtn}>
                   <Ionicons name="close" size={20} color={AppleTheme.colors.textPrimary} />
@@ -1218,7 +1229,7 @@ export default function PlacesAndProductsScreen() {
                   </ApplePressable>
                 ) : null}
               </View>
-            </View>
+            </Animated.View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -1235,77 +1246,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 20,
+    width: '100%',
+    maxWidth: AppleTheme.layout.maxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 16,
     paddingBottom: 96,
   },
-
-  // ==================== SEGMENTED TOGGLE ====================
-  segmentContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: AppleTheme.colors.surfaceSubtle,
-    borderRadius: AppleTheme.radius.pill,
-    padding: 4,
+  segmentWrap: {
     marginBottom: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: AppleTheme.colors.borderStrong,
-  },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 42,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: AppleTheme.radius.pill,
-  },
-  segmentBtnActive: {
-    backgroundColor: AppleTheme.colors.surface,
-    ...AppleTheme.shadow.card,
-  },
-  segmentIconWrap: {
-    width: 18,
-    height: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: AppleTheme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  segmentTextActive: {
-    color: AppleTheme.colors.textPrimary,
-    fontWeight: '700',
-  },
-  segmentTag: {
-    backgroundColor: '#FAF5EF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 9,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E6D7C3',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentTagActive: {
-    backgroundColor: AppleTheme.colors.accentWarmSoft,
-    borderColor: 'rgba(196, 83, 43, 0.25)',
-  },
-  segmentTagText: {
-    fontSize: 10.5,
-    lineHeight: 13,
-    fontWeight: '700',
-    color: '#8D4F22',
-    textAlign: 'center',
-  },
-  segmentTagTextActive: {
-    color: AppleTheme.colors.accentWarm,
   },
 
   // ==================== HEADER ====================
@@ -1349,8 +1298,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: AppleTheme.fonts.displayBold,
-    fontSize: 27,
-    fontWeight: '700',
+    fontSize: 29,
     color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.5,
   },
@@ -1466,6 +1414,7 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
     color: AppleTheme.colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   catBadgeTextActive: {
     color: '#FFFFFF',
@@ -1521,7 +1470,8 @@ const styles = StyleSheet.create({
   priceTagText: {
     fontSize: 12,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
+    fontVariant: ['tabular-nums'],
   },
   mustOrderBox: {
     flexDirection: 'row',
@@ -1643,6 +1593,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.2,
+    fontVariant: ['tabular-nums'],
   },
   productBody: {
     padding: 16,
@@ -1650,7 +1601,7 @@ const styles = StyleSheet.create({
   productBrandText: {
     fontSize: 11,
     fontWeight: '800',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 0.8,
     marginBottom: 2,
   },
@@ -1680,18 +1631,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 7,
-    backgroundColor: '#FAF5EF',
+    backgroundColor: AppleTheme.colors.surfaceTint,
     padding: 9,
     borderRadius: AppleTheme.radius.sm,
     marginTop: 8,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#EFE3D3',
+    borderColor: AppleTheme.colors.borderTint,
   },
   productNotesText: {
     flex: 1,
     fontSize: 12,
-    color: '#654B38',
-    lineHeight: 16.5,
+    color: AppleTheme.colors.noteText,
+    lineHeight: 17,
     fontStyle: 'italic',
   },
   productActionsRow: {
@@ -1808,8 +1759,14 @@ const styles = StyleSheet.create({
   // Modal Específico de Producto
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(16, 12, 8, 0.7)',
+    backgroundColor: AppleTheme.colors.scrimStrong,
     justifyContent: 'flex-end',
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+      } as any,
+    }),
   },
   modalBackdropTap: {
     flex: 1,
@@ -1854,9 +1811,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: AppleTheme.colors.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2001,7 +1958,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   modalDeleteBtnText: {
-    color: AppleTheme.colors.danger,
+    color: AppleTheme.colors.dangerText,
     fontSize: 13.5,
     fontWeight: '700',
   },
@@ -2010,7 +1967,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   inputErrorText: {
-    color: AppleTheme.colors.danger,
+    color: AppleTheme.colors.dangerText,
     fontSize: 12,
     fontWeight: '600',
     marginTop: -4,
@@ -2033,9 +1990,22 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   emptyStateSub: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: AppleTheme.colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 19,
+  },
+  emptyResetBtn: {
+    marginTop: 8,
+    paddingHorizontal: 18,
+    minHeight: 40,
+    justifyContent: 'center',
+    borderRadius: AppleTheme.radius.pill,
+    backgroundColor: AppleTheme.colors.textPrimary,
+  },
+  emptyResetText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

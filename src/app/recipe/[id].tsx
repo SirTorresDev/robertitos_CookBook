@@ -1,29 +1,40 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Modal,
-  SafeAreaView,
   Alert,
   TextInput,
   ActivityIndicator,
   Platform,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  Extrapolation,
   FadeIn,
   FadeInDown,
   LinearTransition,
+  SlideInLeft,
+  SlideInRight,
+  ZoomIn,
+  interpolate,
+  runOnJS,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useCookBookStore } from '@/store/useCookBookStore';
@@ -34,8 +45,13 @@ import {
   RecipeDifficulty,
   RecipeStep,
 } from '@/types/cookbook';
-import { AppleTheme } from '@/constants/appleTheme';
+import { AppleSprings, AppleTheme } from '@/constants/appleTheme';
 import { ApplePressable } from '@/components/ApplePressable';
+import {
+  AnimatedProgressBar,
+  CrossfadeIcon,
+  PulseConfirmView,
+} from '@/components/InteractionCraft';
 import { AppleHaptics } from '@/core/haptics';
 import {
   exportRecipeToPdfAndShare,
@@ -76,44 +92,31 @@ function formatTimerClock(totalSeconds: number): string {
 }
 
 /**
- * Icono de olla hirviendo con animación dinámica y continua de borboteo y vapor.
+ * Icono de olla culinaria: permanece sereno en reposo (sin animaciones decorativas
+ * gratuitas) y cobra vida suavemente cuando hay un cronómetro activo (respetando reduced-motion).
  */
-function AnimatedCookingPot() {
-  const rotation = useSharedValue(0);
+function AnimatedCookingPot({ active }: { active: boolean }) {
+  const reducedMotion = useReducedMotion();
   const translateY = useSharedValue(0);
 
   useEffect(() => {
-    rotation.value = withRepeat(
-      withSequence(
-        withTiming(-9, { duration: 160, easing: Easing.inOut(Easing.quad) }),
-        withTiming(9, { duration: 160, easing: Easing.inOut(Easing.quad) }),
-        withTiming(-5, { duration: 130, easing: Easing.inOut(Easing.quad) }),
-        withTiming(5, { duration: 130, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: 160, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: 550 })
-      ),
-      -1,
-      false
-    );
+    if (!active || reducedMotion) {
+      translateY.value = withTiming(0, { duration: 150 });
+      return;
+    }
 
     translateY.value = withRepeat(
       withSequence(
-        withTiming(-3.5, { duration: 160, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 160, easing: Easing.in(Easing.quad) }),
-        withTiming(-2, { duration: 130, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 130, easing: Easing.in(Easing.quad) }),
-        withTiming(0, { duration: 710 })
+        withTiming(-2.5, { duration: 420, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0, { duration: 420, easing: Easing.inOut(Easing.quad) })
       ),
       -1,
       false
     );
-  }, [rotation, translateY]);
+  }, [active, reducedMotion, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: translateY.value },
-      { rotate: `${rotation.value}deg` },
-    ],
+    transform: [{ translateY: translateY.value }],
   }));
 
   return (
@@ -139,9 +142,17 @@ function TimeUpModalCard({
   onNextStep?: () => void;
   hasNextStep?: boolean;
 }) {
+  const reducedMotion = useReducedMotion();
+
   return (
     <Animated.View
-      entering={FadeInDown.duration(280)}
+      entering={
+        reducedMotion
+          ? FadeIn.duration(160)
+          : ZoomIn.duration(220).withInitialValues({
+              transform: [{ scale: 0.94 }],
+            })
+      }
       style={styles.timeUpCard}>
       {/* Halo e icono de alarma culinaria */}
       <View style={styles.timeUpIconRing}>
@@ -167,14 +178,14 @@ function TimeUpModalCard({
 
       {step.temperature ? (
         <View style={styles.timeUpTempBadge}>
-          <Ionicons name="thermometer-outline" size={13} color="#C84B24" />
+          <Ionicons name="thermometer-outline" size={13} color={AppleTheme.colors.accentWarmText} />
           <Text style={styles.timeUpTempText}>{step.temperature}</Text>
         </View>
       ) : null}
 
       {step.tip ? (
         <View style={styles.timeUpTipBox}>
-          <Ionicons name="sparkles" size={13} color={AppleTheme.colors.gold} />
+          <Ionicons name="sparkles" size={13} color={AppleTheme.colors.goldText} />
           <Text style={styles.timeUpTipText} numberOfLines={2}>
             {step.tip}
           </Text>
@@ -216,6 +227,8 @@ function TimeUpModalCard({
 export default function RecipeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
 
   const recipe = useCookBookStore((s) => s.recipes.find((r) => r.id === id));
   const toggleFavoriteRecipe = useCookBookStore((s) => s.toggleFavoriteRecipe);
@@ -226,10 +239,98 @@ export default function RecipeDetailScreen() {
   const [checkedIngredients, setCheckedIngredients] = useState<Record<string, boolean>>({});
   const [cookingModeOpen, setCookingModeOpen] = useState(false);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
+  const [stepDirection, setStepDirection] = useState<'next' | 'prev'>('next');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [pdfModalVisible, setPdfModalVisible] = useState(false);
   const [pdfData, setPdfData] = useState<RecipePdfData | null>(null);
   const cookingScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+
+  // Parallax + rubber-band stretch del Hero y pulso del escalador de comensales
+  const scrollY = useSharedValue(0);
+  const servingsPulse = useSharedValue(1);
+  const cookingSwipeX = useSharedValue(0);
+
+  const handleScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.value = event.contentOffset.y;
+    },
+  });
+
+  const heroImageAnimStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return {};
+    const scale = interpolate(
+      scrollY.value,
+      [-140, 0],
+      [1.22, 1],
+      Extrapolation.CLAMP
+    );
+    const translateY = interpolate(
+      scrollY.value,
+      [-140, 0, 310],
+      [-40, 0, 85],
+      Extrapolation.CLAMP
+    );
+    return {
+      transform: [{ translateY }, { scale }],
+    };
+  });
+
+  const servingsAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: reducedMotion ? 1 : servingsPulse.value }],
+  }));
+
+  const triggerServingsChange = useCallback(
+    (delta: number) => {
+      AppleHaptics.selection();
+      setServings((s) => Math.max(1, s + delta));
+      if (!reducedMotion) {
+        servingsPulse.value = withSequence(
+          withSpring(1.18, AppleSprings.bouncy),
+          withSpring(1, AppleSprings.snappy)
+        );
+      }
+    },
+    [reducedMotion, servingsPulse]
+  );
+
+  const goToStep = useCallback(
+    (nextIdx: number) => {
+      if (!recipe) return;
+      const bounded = Math.max(0, Math.min(recipe.steps.length - 1, nextIdx));
+      if (bounded === activeStepIdx) return;
+      setStepDirection(bounded > activeStepIdx ? 'next' : 'prev');
+      AppleHaptics.selection();
+      setActiveStepIdx(bounded);
+    },
+    [activeStepIdx, recipe]
+  );
+
+  const cookingPanGesture = useMemo(() => {
+    const totalSteps = recipe?.steps.length ?? 0;
+    return Gesture.Pan()
+      .activeOffsetX([-18, 18])
+      .failOffsetY([-12, 12])
+      .onUpdate((e) => {
+        const atStart = activeStepIdx === 0 && e.translationX > 0;
+        const atEnd = activeStepIdx >= totalSteps - 1 && e.translationX < 0;
+        // Resistencia elástica ("Rubber Band Past the Edge") en los extremos
+        const resistance = atStart || atEnd ? 0.24 : 0.65;
+        cookingSwipeX.value = e.translationX * resistance;
+      })
+      .onEnd((e) => {
+        const swipeThreshold = 52;
+        if (e.translationX < -swipeThreshold && activeStepIdx < totalSteps - 1) {
+          runOnJS(goToStep)(activeStepIdx + 1);
+        } else if (e.translationX > swipeThreshold && activeStepIdx > 0) {
+          runOnJS(goToStep)(activeStepIdx - 1);
+        }
+        cookingSwipeX.value = withSpring(0, AppleSprings.snappy);
+      });
+  }, [activeStepIdx, cookingSwipeX, goToStep, recipe?.steps.length]);
+
+  const cookingSwipeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: reducedMotion ? 0 : cookingSwipeX.value }],
+  }));
 
   // Modal de Edición Completa
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -340,6 +441,7 @@ export default function RecipeDetailScreen() {
     AppleHaptics.selection();
     setTimeUpStep(null);
     if (recipe && activeStepIdx < recipe.steps.length - 1) {
+      setStepDirection('next');
       setActiveStepIdx((idx) => idx + 1);
     }
   };
@@ -492,23 +594,41 @@ export default function RecipeDetailScreen() {
     }));
   };
 
+  const bottomBarOffset = Math.max(insets.bottom + 12, 20);
+  const heroOverlayTop = Math.max(insets.top + 8, 16);
+
   return (
     <View style={styles.screenRoot}>
-      <ScrollView
+      <Animated.ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
-        {/* Imagen Hero con Botones Flotantes Estilo iOS (Back, Exportar PDF, Editar, Borrar, Favorito) */}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: 112 + bottomBarOffset },
+        ]}
+        showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}>
+        {/* Imagen Hero inmersiva con Parallax + Scrim superior para contraste */}
         <View style={styles.heroWrapper}>
-          <Image
-            source={getRecipeImageSource(recipe)}
-            style={styles.heroImage}
-            contentFit="cover"
-            transition={250}
+          <Animated.View style={[styles.heroImageFill, heroImageAnimStyle]}>
+            <Image
+              source={getRecipeImageSource(recipe)}
+              style={styles.heroImage}
+              contentFit="cover"
+              transition={250}
+            />
+          </Animated.View>
+          <LinearGradient
+            colors={['rgba(20, 14, 10, 0.48)', 'rgba(20, 14, 10, 0)']}
+            style={styles.heroTopScrim}
+            pointerEvents="none"
           />
-          <SafeAreaView style={styles.heroOverlayBar}>
+          <View style={[styles.heroOverlayBar, { top: heroOverlayTop }]}>
             <ApplePressable
               scaleTo={0.9}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Volver a Recetas"
               onPress={() => {
                 AppleHaptics.light();
                 router.back();
@@ -518,31 +638,43 @@ export default function RecipeDetailScreen() {
             </ApplePressable>
 
             <View style={styles.heroRightActions}>
-              {/* Botón Favorito */}
+              {/* Botón Favorito con Pulse to Confirm */}
               <ApplePressable
                 scaleTo={0.9}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  recipe.isFavorite
+                    ? 'Quitar receta de favoritas'
+                    : 'Añadir receta a favoritas'
+                }
+                accessibilityState={{ selected: recipe.isFavorite }}
                 onPress={() => {
                   AppleHaptics.medium();
                   toggleFavoriteRecipe(recipe.id);
                 }}
                 style={styles.circleNavBtn}>
-                <Ionicons
-                  name={recipe.isFavorite ? 'heart' : 'heart-outline'}
-                  size={20}
-                  color={
-                    recipe.isFavorite
-                      ? AppleTheme.colors.danger
-                      : AppleTheme.colors.textPrimary
-                  }
-                />
+                <PulseConfirmView
+                  active={recipe.isFavorite}
+                  haloColor={AppleTheme.colors.dangerSoft}>
+                  <Ionicons
+                    name={recipe.isFavorite ? 'heart' : 'heart-outline'}
+                    size={20}
+                    color={
+                      recipe.isFavorite
+                        ? AppleTheme.colors.danger
+                        : AppleTheme.colors.textPrimary
+                    }
+                  />
+                </PulseConfirmView>
               </ApplePressable>
             </View>
-          </SafeAreaView>
+          </View>
         </View>
 
         {/* Contenedor Principal Minimalista */}
         <Animated.View
-          entering={FadeInDown.duration(380).springify()}
+          entering={reducedMotion ? FadeIn.duration(160) : FadeInDown.duration(260)}
           style={styles.sheetBody}>
           <View style={styles.topPillsRow}>
             <View style={styles.catPill}>
@@ -590,12 +722,15 @@ export default function RecipeDetailScreen() {
 
             <ApplePressable
               scaleTo={0.96}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Eliminar receta ${recipe.title}`}
               onPress={handleConfirmDelete}
               style={styles.quickActionPillDanger}>
               <Ionicons
                 name="trash-outline"
                 size={16}
-                color={AppleTheme.colors.danger}
+                color={AppleTheme.colors.dangerText}
               />
             </ApplePressable>
           </View>
@@ -630,29 +765,24 @@ export default function RecipeDetailScreen() {
             <View style={styles.scalerControl}>
               <ApplePressable
                 scaleTo={0.88}
+                disabled={servings <= 1}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                onPress={() => {
-                  if (servings > 1) {
-                    AppleHaptics.selection();
-                    setServings((s) => s - 1);
-                  }
-                }}
+                onPress={() => triggerServingsChange(-1)}
                 style={styles.scalerBtn}
                 accessibilityRole="button"
                 accessibilityLabel="Reducir comensales">
                 <Ionicons name="remove" size={16} color={AppleTheme.colors.textPrimary} />
               </ApplePressable>
               <View style={styles.scalerValueBox}>
-                <Text style={styles.scalerValue}>{servings}</Text>
+                <Animated.Text style={[styles.scalerValue, servingsAnimStyle]}>
+                  {servings}
+                </Animated.Text>
                 <Text style={styles.scalerUnit}>pax</Text>
               </View>
               <ApplePressable
                 scaleTo={0.88}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                onPress={() => {
-                  AppleHaptics.selection();
-                  setServings((s) => s + 1);
-                }}
+                onPress={() => triggerServingsChange(1)}
                 style={styles.scalerBtn}
                 accessibilityRole="button"
                 accessibilityLabel="Aumentar comensales">
@@ -671,6 +801,9 @@ export default function RecipeDetailScreen() {
                 <ApplePressable
                   key={ing.id}
                   scaleTo={0.99}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked }}
+                  accessibilityLabel={`${ing.name}, ${scaledAmount} ${ing.unit}`}
                   onPress={() => {
                     AppleHaptics.selection();
                     setCheckedIngredients((prev) => ({
@@ -683,15 +816,19 @@ export default function RecipeDetailScreen() {
                     index < recipe.ingredients.length - 1 && styles.ingredientBorder,
                   ]}>
                   <View style={styles.ingredientLeft}>
-                    <Ionicons
-                      name={checked ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={21}
-                      color={
-                        checked
-                          ? AppleTheme.colors.success
-                          : AppleTheme.colors.textTertiary
-                      }
-                    />
+                    <PulseConfirmView
+                      active={checked}
+                      haloColor={AppleTheme.colors.successSoft}>
+                      <Ionicons
+                        name={checked ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={21}
+                        color={
+                          checked
+                            ? AppleTheme.colors.success
+                            : AppleTheme.colors.textTertiary
+                        }
+                      />
+                    </PulseConfirmView>
                     <View style={{ flex: 1 }}>
                       <Text
                         style={[
@@ -797,15 +934,22 @@ export default function RecipeDetailScreen() {
                       <View style={styles.inlineTimerActions}>
                         <ApplePressable
                           scaleTo={0.93}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            isRunning
+                              ? `Pausar cronómetro del paso ${step.stepNumber}`
+                              : `Iniciar cronómetro del paso ${step.stepNumber}`
+                          }
                           onPress={() => toggleTimer(step.stepNumber, step.timerSeconds!)}
                           style={[
                             styles.timerPlayBtn,
                             isRunning && styles.timerPauseBtn,
                           ]}>
-                          <Ionicons
+                          <CrossfadeIcon
                             name={isRunning ? 'pause' : 'play'}
                             size={14}
                             color="#FFFFFF"
+                            opticalOffsetX={isRunning ? 0 : 1.5}
                           />
                           <Text style={styles.timerPlayBtnText}>
                             {isRunning ? 'Pausar' : 'Iniciar Timer'}
@@ -814,6 +958,9 @@ export default function RecipeDetailScreen() {
 
                         <ApplePressable
                           scaleTo={0.9}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Reiniciar cronómetro del paso ${step.stepNumber}`}
                           onPress={() => resetTimer(step.stepNumber, step.timerSeconds!)}
                           style={styles.timerResetBtn}>
                           <Ionicons
@@ -830,21 +977,24 @@ export default function RecipeDetailScreen() {
             })}
           </View>
         </Animated.View>
-      </ScrollView>
+      </Animated.ScrollView>
 
-      {/* Barra Flotante Inferior: Modo Cocina Manos Libres */}
-      <View style={styles.bottomFloatingBar}>
+      {/* Barra Flotante Inferior: Modo Cocina Manos Libres (con safe-area) */}
+      <View style={[styles.bottomFloatingBar, { bottom: bottomBarOffset }]}>
         <ApplePressable
           scaleTo={0.97}
+          accessibilityRole="button"
+          accessibilityLabel="Abrir Modo Cocina manos libres"
           onPress={() => {
             primeAudioSession();
             AppleHaptics.medium();
+            setStepDirection('next');
             setActiveStepIdx(0);
             setCookingModeOpen(true);
           }}
           style={styles.cookingModeBtn}>
           <Text style={styles.cookingModeBtnText}>¡A Cocinar!</Text>
-          <AnimatedCookingPot />
+          <AnimatedCookingPot active={anyTimerRunning} />
         </ApplePressable>
       </View>
 
@@ -1167,6 +1317,9 @@ export default function RecipeDetailScreen() {
 
               <ApplePressable
                 scaleTo={0.9}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar Modo Cocina"
                 onPress={() => {
                   AppleHaptics.light();
                   setCookingModeOpen(false);
@@ -1176,121 +1329,133 @@ export default function RecipeDetailScreen() {
               </ApplePressable>
             </View>
 
-            {/* Barra de Progreso de Pasos */}
-            <View style={styles.progressStepsRow}>
-              {recipe.steps.map((st, idx) => (
-                <View
-                  key={st.stepNumber}
-                  style={[
-                    styles.progressSegment,
-                    idx <= activeStepIdx && styles.progressSegmentActive,
-                  ]}
-                />
-              ))}
+            {/* Barra de Progreso Animada de Pasos */}
+            <View style={styles.progressStepsWrap}>
+              <AnimatedProgressBar
+                progress={(activeStepIdx + 1) / Math.max(1, recipe.steps.length)}
+                height={5}
+                fillColor={AppleTheme.colors.textPrimary}
+                trackColor={AppleTheme.colors.borderStrong}
+              />
             </View>
 
-            {/* Contenido del Paso Actual con Scroll fluido para evitar cualquier superposición */}
-            <ScrollView
-              ref={cookingScrollRef}
-              style={styles.modalScrollView}
-              contentContainerStyle={styles.modalScrollContent}
-              showsVerticalScrollIndicator={false}
-              bounces={true}>
-              <Animated.View
-                key={currentStep.stepNumber}
-                entering={FadeIn.duration(260)}
-                style={styles.modalStepBody}>
-                <Text style={styles.modalStepCounter}>
-                  PASO {activeStepIdx + 1} DE {recipe.steps.length}
-                </Text>
-                <Text style={styles.modalStepTitle}>{currentStep.title}</Text>
-
-                {currentStep.temperature && (
-                  <View style={styles.modalTempPill}>
-                    <Ionicons
-                      name="thermometer"
-                      size={16}
-                      color={AppleTheme.colors.accentWarm}
-                    />
-                    <Text style={styles.modalTempText}>
-                      Temperatura objetivo: {currentStep.temperature}
+            {/* Contenido del Paso Actual con gesto Swipe horizontal + Rubber Band */}
+            <GestureDetector gesture={cookingPanGesture}>
+              <Animated.View style={[styles.modalScrollView, cookingSwipeStyle]}>
+                <ScrollView
+                  ref={cookingScrollRef}
+                  style={styles.modalScrollView}
+                  contentContainerStyle={styles.modalScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  bounces={true}>
+                  <Animated.View
+                    key={currentStep.stepNumber}
+                    entering={
+                      reducedMotion
+                        ? FadeIn.duration(160)
+                        : stepDirection === 'next'
+                        ? SlideInRight.duration(220)
+                        : SlideInLeft.duration(220)
+                    }
+                    style={styles.modalStepBody}>
+                    <Text style={styles.modalStepCounter}>
+                      PASO {activeStepIdx + 1} DE {recipe.steps.length}
                     </Text>
-                  </View>
-                )}
+                    <Text style={styles.modalStepTitle}>{currentStep.title}</Text>
 
-                <Text style={styles.modalStepInstruction}>
-                  {currentStep.instruction}
-                </Text>
-
-                {currentStep.tip && (
-                  <View style={styles.modalTipCard}>
-                    <Ionicons
-                      name="sparkles"
-                      size={16}
-                      color={AppleTheme.colors.accentWarm}
-                    />
-                    <Text style={styles.modalTipText}>{currentStep.tip}</Text>
-                  </View>
-                )}
-
-                {/* Gran Cronómetro Interactivo del Paso */}
-                {currentStepTimerTotal > 0 && (
-                  <View style={styles.bigTimerCard}>
-                    <Text style={styles.bigTimerLabel}>CRONÓMETRO DEL PASO</Text>
-                    <Text style={styles.bigTimerDigits}>
-                      {formatTimerClock(currentStepTimerLeft)}
-                    </Text>
-
-                    <View style={styles.bigTimerControls}>
-                      <ApplePressable
-                        onPress={() => adjustTimer(currentStep.stepNumber, -30)}
-                        style={styles.adjustBtn}>
-                        <Text style={styles.adjustBtnText}>-30s</Text>
-                      </ApplePressable>
-
-                      <ApplePressable
-                        scaleTo={0.94}
-                        onPress={() =>
-                          toggleTimer(currentStep.stepNumber, currentStepTimerTotal)
-                        }
-                        style={[
-                          styles.bigPlayBtn,
-                          currentStepRunning && styles.bigPauseBtn,
-                        ]}>
+                    {currentStep.temperature && (
+                      <View style={styles.modalTempPill}>
                         <Ionicons
-                          name={currentStepRunning ? 'pause' : 'play'}
-                          size={22}
-                          color="#FFFFFF"
+                          name="thermometer"
+                          size={16}
+                          color={AppleTheme.colors.accentWarmText}
                         />
-                        <Text style={styles.bigPlayText}>
-                          {currentStepRunning ? 'Pausar' : 'Iniciar'}
+                        <Text style={styles.modalTempText}>
+                          Temperatura objetivo: {currentStep.temperature}
                         </Text>
-                      </ApplePressable>
+                      </View>
+                    )}
 
-                      <ApplePressable
-                        onPress={() => adjustTimer(currentStep.stepNumber, 30)}
-                        style={styles.adjustBtn}>
-                        <Text style={styles.adjustBtnText}>+30s</Text>
-                      </ApplePressable>
-                    </View>
-                  </View>
-                )}
+                    <Text style={styles.modalStepInstruction}>
+                      {currentStep.instruction}
+                    </Text>
+
+                    {currentStep.tip && (
+                      <View style={styles.modalTipCard}>
+                        <Ionicons
+                          name="sparkles"
+                          size={16}
+                          color={AppleTheme.colors.accentWarm}
+                        />
+                        <Text style={styles.modalTipText}>{currentStep.tip}</Text>
+                      </View>
+                    )}
+
+                    {/* Gran Cronómetro Interactivo del Paso */}
+                    {currentStepTimerTotal > 0 && (
+                      <View style={styles.bigTimerCard}>
+                        <Text style={styles.bigTimerLabel}>CRONÓMETRO DEL PASO</Text>
+                        <Text style={styles.bigTimerDigits}>
+                          {formatTimerClock(currentStepTimerLeft)}
+                        </Text>
+
+                        <View style={styles.bigTimerControls}>
+                          <ApplePressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Restar 30 segundos"
+                            onPress={() => adjustTimer(currentStep.stepNumber, -30)}
+                            style={styles.adjustBtn}>
+                            <Text style={styles.adjustBtnText}>-30s</Text>
+                          </ApplePressable>
+
+                          <ApplePressable
+                            scaleTo={0.94}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              currentStepRunning ? 'Pausar cronómetro' : 'Iniciar cronómetro'
+                            }
+                            onPress={() =>
+                              toggleTimer(currentStep.stepNumber, currentStepTimerTotal)
+                            }
+                            style={[
+                              styles.bigPlayBtn,
+                              currentStepRunning && styles.bigPauseBtn,
+                            ]}>
+                            <CrossfadeIcon
+                              name={currentStepRunning ? 'pause' : 'play'}
+                              size={22}
+                              color="#FFFFFF"
+                              opticalOffsetX={currentStepRunning ? 0 : 2}
+                            />
+                            <Text style={styles.bigPlayText}>
+                              {currentStepRunning ? 'Pausar' : 'Iniciar'}
+                            </Text>
+                          </ApplePressable>
+
+                          <ApplePressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Sumar 30 segundos"
+                            onPress={() => adjustTimer(currentStep.stepNumber, 30)}
+                            style={styles.adjustBtn}>
+                            <Text style={styles.adjustBtnText}>+30s</Text>
+                          </ApplePressable>
+                        </View>
+                      </View>
+                    )}
+                  </Animated.View>
+                </ScrollView>
               </Animated.View>
-            </ScrollView>
+            </GestureDetector>
 
             {/* Navegación Anterior / Siguiente Paso */}
             <View style={styles.modalFooterNav}>
               <ApplePressable
                 scaleTo={0.96}
                 disabled={activeStepIdx === 0}
-                onPress={() => {
-                  AppleHaptics.selection();
-                  setActiveStepIdx((i) => Math.max(0, i - 1));
-                }}
-                style={[
-                  styles.navStepBtn,
-                  activeStepIdx === 0 && { opacity: 0.35 },
-                ]}>
+                accessibilityRole="button"
+                accessibilityLabel="Paso anterior"
+                onPress={() => goToStep(activeStepIdx - 1)}
+                style={styles.navStepBtn}>
                 <Ionicons
                   name="arrow-back"
                   size={18}
@@ -1301,10 +1466,15 @@ export default function RecipeDetailScreen() {
 
               <ApplePressable
                 scaleTo={0.96}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  activeStepIdx < recipe.steps.length - 1
+                    ? 'Ir al siguiente paso'
+                    : 'Finalizar receta'
+                }
                 onPress={() => {
                   if (activeStepIdx < recipe.steps.length - 1) {
-                    AppleHaptics.selection();
-                    setActiveStepIdx((i) => i + 1);
+                    goToStep(activeStepIdx + 1);
                   } else {
                     AppleHaptics.success();
                     setCookingModeOpen(false);
@@ -1390,17 +1560,29 @@ const styles = StyleSheet.create({
     paddingBottom: 120,
   },
   heroWrapper: {
-    height: 310,
+    height: 320,
     width: '100%',
     position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: AppleTheme.colors.surfaceSubtle,
+  },
+  heroImageFill: {
+    width: '100%',
+    height: '100%',
   },
   heroImage: {
     width: '100%',
     height: '100%',
   },
+  heroTopScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 112,
+  },
   heroOverlayBar: {
     position: 'absolute',
-    top: 12,
     left: 16,
     right: 16,
     flexDirection: 'row',
@@ -1413,20 +1595,23 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   circleNavBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     ...AppleTheme.shadow.card,
   },
   sheetBody: {
+    width: '100%',
+    maxWidth: AppleTheme.layout.maxContentWidth,
+    alignSelf: 'center',
     marginTop: -24,
     backgroundColor: AppleTheme.colors.background,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    paddingHorizontal: 20,
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 24,
   },
   topPillsRow: {
@@ -1462,7 +1647,6 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: AppleTheme.fonts.displayBold,
     fontSize: 28,
-    fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.5,
     marginBottom: 6,
@@ -1517,7 +1701,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#FFF2F1',
+    backgroundColor: AppleTheme.colors.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -1540,7 +1724,7 @@ const styles = StyleSheet.create({
   chefNoteLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 0.7,
   },
   chefNoteText: {
@@ -1611,10 +1795,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scalerValue: {
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
     lineHeight: 18,
+    fontVariant: ['tabular-nums'],
   },
   scalerUnit: {
     fontSize: 10,
@@ -1668,6 +1853,7 @@ const styles = StyleSheet.create({
     color: AppleTheme.colors.textPrimary,
     flexShrink: 0,
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   stepsList: {
     gap: 14,
@@ -1718,7 +1904,8 @@ const styles = StyleSheet.create({
   tempBadgeText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
+    fontVariant: ['tabular-nums'],
   },
   stepInstruction: {
     fontSize: 14.5,
@@ -1794,9 +1981,10 @@ const styles = StyleSheet.create({
   },
   bottomFloatingBar: {
     position: 'absolute',
-    bottom: 24,
     left: 20,
     right: 20,
+    maxWidth: AppleTheme.layout.maxContentWidth - 40,
+    alignSelf: 'center',
   },
   cookingModeBtn: {
     backgroundColor: AppleTheme.colors.textPrimary,
@@ -1836,7 +2024,7 @@ const styles = StyleSheet.create({
   editSaveText: {
     fontSize: 15,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
   },
   editScrollContent: {
     padding: 20,
@@ -1972,30 +2160,19 @@ const styles = StyleSheet.create({
   keepAwakeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1A7F2B',
+    color: AppleTheme.colors.successText,
   },
   modalCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: AppleTheme.colors.pillBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressStepsRow: {
-    flexDirection: 'row',
-    gap: 6,
+  progressStepsWrap: {
     marginTop: 10,
     marginBottom: 14,
-  },
-  progressSegment: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: AppleTheme.colors.borderStrong,
-  },
-  progressSegmentActive: {
-    backgroundColor: AppleTheme.colors.textPrimary,
   },
   modalScrollView: {
     flex: 1,
@@ -2011,16 +2188,17 @@ const styles = StyleSheet.create({
   modalStepCounter: {
     fontSize: 12,
     fontWeight: '800',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 1.2,
     marginBottom: 8,
+    fontVariant: ['tabular-nums'],
   },
   modalStepTitle: {
+    fontFamily: AppleTheme.fonts.displayBold,
     fontSize: 26,
-    fontWeight: '800',
     color: AppleTheme.colors.textPrimary,
-    letterSpacing: -0.6,
-    lineHeight: 32,
+    letterSpacing: -0.5,
+    lineHeight: 33,
     marginBottom: 12,
   },
   modalTempPill: {
@@ -2037,7 +2215,8 @@ const styles = StyleSheet.create({
   modalTempText: {
     fontSize: 13,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
+    fontVariant: ['tabular-nums'],
   },
   modalStepInstruction: {
     fontSize: 18,
@@ -2176,10 +2355,16 @@ const styles = StyleSheet.create({
   /* Modal y Alerta ¡Tiempo! */
   timeUpCardBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(18, 14, 10, 0.72)',
+    backgroundColor: AppleTheme.colors.scrimStrong,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 22,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+      } as any,
+    }),
   },
   timeUpOverlayCookingMode: {
     position: 'absolute',
@@ -2187,30 +2372,36 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(18, 14, 10, 0.75)',
+    backgroundColor: AppleTheme.colors.scrimStrong,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 22,
     zIndex: 99999,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+      } as any,
+    }),
   },
   timeUpCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: AppleTheme.colors.surface,
     borderRadius: 28,
     padding: 24,
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: '#EFE8DF',
+    borderColor: AppleTheme.colors.surfaceSubtle,
     ...AppleTheme.shadow.floating,
   },
   timeUpIconRing: {
     width: 76,
     height: 76,
     borderRadius: 38,
-    backgroundColor: '#FBEDE5',
+    backgroundColor: AppleTheme.colors.accentWarmSoft,
     borderWidth: 2,
-    borderColor: '#F5C8B5',
+    borderColor: AppleTheme.colors.accentWarmBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
@@ -2218,36 +2409,36 @@ const styles = StyleSheet.create({
   timeUpKicker: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#C08A3E',
+    color: AppleTheme.colors.goldText,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   timeUpTitle: {
+    fontFamily: AppleTheme.fonts.displayBold,
     fontSize: 32,
-    fontWeight: '800',
-    color: '#1E1915',
+    color: AppleTheme.colors.textPrimary,
     marginTop: 2,
     letterSpacing: -0.5,
   },
   timeUpStepTag: {
-    backgroundColor: '#F7F3EE',
+    backgroundColor: AppleTheme.colors.background,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: AppleTheme.radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E2D6C1',
+    borderColor: AppleTheme.colors.borderWarm,
     marginTop: 8,
     maxWidth: '92%',
   },
   timeUpStepTagText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#C4532B',
+    color: AppleTheme.colors.accentWarmText,
   },
   timeUpInstruction: {
     fontSize: 13.5,
-    color: '#6F645B',
-    lineHeight: 19,
+    color: AppleTheme.colors.textSecondary,
+    lineHeight: 19.5,
     textAlign: 'center',
     marginTop: 10,
     marginBottom: 6,
@@ -2257,9 +2448,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FDF0EA',
+    backgroundColor: AppleTheme.colors.accentWarmSoft,
     borderWidth: 1,
-    borderColor: '#F3C6B4',
+    borderColor: AppleTheme.colors.accentWarmBorder,
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: AppleTheme.radius.pill,
@@ -2268,16 +2459,17 @@ const styles = StyleSheet.create({
   timeUpTempText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#C84B24',
+    color: AppleTheme.colors.accentWarmText,
+    fontVariant: ['tabular-nums'],
   },
   timeUpTipBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FAF5EC',
+    backgroundColor: AppleTheme.colors.goldSoft,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: AppleTheme.radius.xs,
     marginTop: 4,
     marginBottom: 10,
     width: '100%',
@@ -2285,7 +2477,7 @@ const styles = StyleSheet.create({
   timeUpTipText: {
     flex: 1,
     fontSize: 12,
-    color: '#7D571C',
+    color: AppleTheme.colors.goldText,
     fontWeight: '600',
   },
   timeUpActionsCol: {
@@ -2297,7 +2489,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 48,
     borderRadius: AppleTheme.radius.pill,
-    backgroundColor: '#1E1915',
+    backgroundColor: AppleTheme.colors.textPrimary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2312,9 +2504,9 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 42,
     borderRadius: AppleTheme.radius.pill,
-    backgroundColor: '#F7F3EE',
+    backgroundColor: AppleTheme.colors.background,
     borderWidth: 1,
-    borderColor: '#E2D6C1',
+    borderColor: AppleTheme.colors.borderWarm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2323,6 +2515,6 @@ const styles = StyleSheet.create({
   timeUpBtnSecondaryText: {
     fontSize: 13.5,
     fontWeight: '600',
-    color: '#1E1915',
+    color: AppleTheme.colors.textPrimary,
   },
 });

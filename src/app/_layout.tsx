@@ -21,9 +21,23 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
     const style = document.createElement('style');
     style.id = styleId;
     style.textContent = `
-      input:focus, textarea:focus, select:focus, [role="textbox"]:focus {
-        outline: none !important;
-        box-shadow: none !important;
+      input:focus:not(:focus-visible),
+      textarea:focus:not(:focus-visible),
+      select:focus:not(:focus-visible),
+      [role="textbox"]:focus:not(:focus-visible) {
+        outline: none;
+      }
+      a:focus-visible,
+      button:focus-visible,
+      [role="button"]:focus-visible,
+      [role="tab"]:focus-visible,
+      [role="checkbox"]:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible,
+      select:focus-visible,
+      [role="textbox"]:focus-visible {
+        outline: 2px solid #A33E1B !important;
+        outline-offset: 2px !important;
       }
     `;
     document.head.appendChild(style);

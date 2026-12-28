@@ -5,23 +5,26 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  SafeAreaView,
-  LayoutAnimation,
-  Platform,
-  UIManager,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOutUp,
+  LinearTransition,
+  useReducedMotion,
+} from 'react-native-reanimated';
 import { useCookBookStore } from '@/store/useCookBookStore';
 import { TipCategory } from '@/types/cookbook';
-import { AppleTheme } from '@/constants/appleTheme';
+import { AppleSprings, AppleTheme } from '@/constants/appleTheme';
 import { ApplePressable } from '@/components/ApplePressable';
+import { AnimatedChevron } from '@/components/InteractionCraft';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { AppleHaptics } from '@/core/haptics';
 import { RonerChart } from '@/components/RonerChart';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+import { RONER_ENTRIES } from '@/data/ronerData';
 
 const TIP_CATEGORIES: { label: TipCategory; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Todos', icon: 'apps-outline' },
@@ -34,6 +37,7 @@ const TIP_CATEGORIES: { label: TipCategory; icon: keyof typeof Ionicons.glyphMap
 
 export default function TipsScreen() {
   const router = useRouter();
+  const reducedMotion = useReducedMotion();
   const params = useLocalSearchParams<{ view?: string; t?: string }>();
   const tips = useCookBookStore((s) => s.tips);
 
@@ -61,15 +65,12 @@ export default function TipsScreen() {
   }, [params.view, params.t]);
 
   const handleSwitchTab = (tab: 'fundamentos' | 'roner') => {
-    AppleHaptics.selection();
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setActiveTab(tab);
     router.setParams({ view: tab });
   };
 
   const handleToggleTip = (id: string) => {
     AppleHaptics.selection();
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
@@ -95,231 +96,220 @@ export default function TipsScreen() {
     });
   }, [tips, search, selectedCategory]);
 
+  const segmentControlNode = (
+    <SegmentedControl
+      options={[
+        {
+          key: 'fundamentos',
+          label: 'Fundamentos',
+          icon: 'book-outline',
+          badge: tips.length,
+        },
+        {
+          key: 'roner',
+          label: 'Tabla Roner',
+          icon: 'flame',
+          activeIconColor: AppleTheme.colors.accentWarm,
+          badge: RONER_ENTRIES.length,
+        },
+      ]}
+      value={activeTab}
+      onChange={handleSwitchTab}
+      style={styles.segmentWrap}
+    />
+  );
+
+  // En modo Roner delegamos el scroll completo al FlatList virtualizado de RonerChart
+  if (activeTab === 'roner') {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+        <Animated.View
+          key="roner-view"
+          entering={FadeIn.duration(AppleTheme.motion.micro)}
+          style={styles.container}>
+          <RonerChart topHeader={segmentControlNode} />
+        </Animated.View>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
-        {/* Selector de Pestañas Editorial */}
-        <View style={styles.segmentContainer}>
-          <ApplePressable
-            scaleTo={0.97}
-            onPress={() => handleSwitchTab('fundamentos')}
-            style={[
-              styles.segmentBtn,
-              activeTab === 'fundamentos' && styles.segmentBtnActive,
-            ]}>
-            <View style={styles.segmentIconWrap}>
-              <Ionicons
-                name="book-outline"
-                size={15}
-                color={
-                  activeTab === 'fundamentos'
-                    ? AppleTheme.colors.textPrimary
-                    : AppleTheme.colors.textSecondary
-                }
-              />
+        {segmentControlNode}
+
+        <Animated.View
+          key="fundamentos-view"
+          entering={FadeIn.duration(AppleTheme.motion.micro)}>
+          {/* Cabecera Editorial Culinaria */}
+          <View style={styles.header}>
+            <View style={styles.eyebrowRow}>
+              <Text style={styles.eyebrow}>ENCICLOPEDIA TÉCNICA DE COCINA</Text>
+              <View style={styles.eyebrowPill}>
+                <Text style={styles.eyebrowPillText}>{filteredTips.length} principios</Text>
+              </View>
             </View>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.segmentText,
-                activeTab === 'fundamentos' && styles.segmentTextActive,
-              ]}>
-              Fundamentos
+            <Text style={styles.title}>Fundamentos & Texturas</Text>
+            <Text style={styles.subtitle}>
+              Física culinaria, reacción de Maillard, baja temperatura, emulsiones e hidrocoloides explicados con rigor.
             </Text>
-            <View
-              style={[
-                styles.segmentTag,
-                activeTab === 'fundamentos' && styles.segmentTagActive,
-              ]}>
-              <Text
-                style={[
-                  styles.segmentTagText,
-                  activeTab === 'fundamentos' && styles.segmentTagTextActive,
-                ]}>
-                {tips.length}
+          </View>
+
+          {/* Acceso Directo a la Tabla Maestra */}
+          <ApplePressable
+            scaleTo={0.985}
+            accessibilityRole="button"
+            accessibilityLabel="Abrir Tabla Maestra de Tiempos y Cocciones Roner"
+            onPress={() => {
+              AppleHaptics.selection();
+              handleSwitchTab('roner');
+            }}
+            style={styles.ronerCallout}>
+            <View style={styles.ronerCalloutIcon}>
+              <Ionicons name="flame" size={18} color={AppleTheme.colors.accentWarm} />
+            </View>
+            <View style={styles.ronerCalloutBody}>
+              <Text style={styles.ronerCalloutTitle}>
+                Tabla Maestra de Tiempos y Cocciones
+              </Text>
+              <Text style={styles.ronerCalloutSub}>
+                {RONER_ENTRIES.length} guías Rocook con temperaturas exactas
               </Text>
             </View>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={AppleTheme.colors.accentWarmText}
+            />
           </ApplePressable>
 
-          <ApplePressable
-            scaleTo={0.97}
-            onPress={() => handleSwitchTab('roner')}
-            style={[
-              styles.segmentBtn,
-              activeTab === 'roner' && styles.segmentBtnActive,
-            ]}>
-            <View style={styles.segmentIconWrap}>
-              <Ionicons
-                name="flame"
-                size={15}
-                color={
-                  activeTab === 'roner'
-                    ? AppleTheme.colors.accentWarm
-                    : AppleTheme.colors.textSecondary
-                }
-              />
-            </View>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.segmentText,
-                activeTab === 'roner' && styles.segmentTextActive,
-              ]}>
-              Tabla Roner
-            </Text>
-            <View
-              style={[
-                styles.segmentTag,
-                activeTab === 'roner' && styles.segmentTagActive,
-              ]}>
-              <Text
-                style={[
-                  styles.segmentTagText,
-                  activeTab === 'roner' && styles.segmentTagTextActive,
-                ]}>
-                99
-              </Text>
-            </View>
-          </ApplePressable>
-        </View>
-
-        {/* Vista Alternada: Roner vs Fundamentos */}
-        {activeTab === 'roner' ? (
-          <RonerChart />
-        ) : (
-          <View>
-            {/* Cabecera Editorial Culinaria */}
-            <View style={styles.header}>
-              <View style={styles.eyebrowRow}>
-                <Text style={styles.eyebrow}>ENCICLOPEDIA TÉCNICA DE COCINA</Text>
-                <View style={styles.eyebrowPill}>
-                  <Text style={styles.eyebrowPillText}>{filteredTips.length} principios</Text>
-                </View>
-              </View>
-              <Text style={styles.title}>Fundamentos & Texturas</Text>
-              <Text style={styles.subtitle}>
-                Física culinaria, reacción de Maillard, baja temperatura, emulsiones e hidrocoloides explicados con rigor.
-              </Text>
-            </View>
-
-            {/* Acceso Directo Minimalista a la Tabla Maestra */}
-            <ApplePressable
-              scaleTo={0.985}
-              onPress={() => handleSwitchTab('roner')}
-              style={styles.ronerCallout}>
-              <View style={styles.ronerCalloutIcon}>
-                <Ionicons name="flame" size={18} color={AppleTheme.colors.accentWarm} />
-              </View>
-              <View style={styles.ronerCalloutBody}>
-                <Text style={styles.ronerCalloutTitle}>
-                  Tabla Maestra de Tiempos y Cocciones
-                </Text>
-              </View>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={AppleTheme.colors.accentWarm}
-              />
-            </ApplePressable>
-
-            {/* Buscador */}
-            <View style={styles.searchWrapper}>
-              <Ionicons
-                name="search-outline"
-                size={18}
-                color={AppleTheme.colors.textTertiary}
-              />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Buscar Maillard, alginato, botulismo, 65 °C..."
-                placeholderTextColor={AppleTheme.colors.textTertiary}
-                style={styles.searchInput}
-              />
-              {search.length > 0 && (
-                <ApplePressable
-                  onPress={() => {
-                    AppleHaptics.light();
-                    setSearch('');
-                  }}>
-                  <Ionicons
-                    name="close-circle"
-                    size={18}
-                    color={AppleTheme.colors.textTertiary}
-                  />
-                </ApplePressable>
-              )}
-            </View>
-
-            {/* Categorías con Contador */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoriesRow}>
-              {TIP_CATEGORIES.map((cat) => {
-                const active = selectedCategory === cat.label;
-                const count = categoryCounts[cat.label] || 0;
-                return (
-                  <ApplePressable
-                    key={cat.label}
-                    scaleTo={0.95}
-                    onPress={() => {
-                      AppleHaptics.selection();
-                      setSelectedCategory(cat.label);
-                    }}
-                    style={[styles.categoryPill, active && styles.categoryPillActive]}>
-                    <Ionicons
-                      name={cat.icon}
-                      size={14}
-                      color={active ? '#FFFFFF' : AppleTheme.colors.textSecondary}
-                    />
-                    <Text
-                      style={[
-                        styles.categoryPillText,
-                        active && styles.categoryPillTextActive,
-                      ]}>
-                      {cat.label}
-                    </Text>
-                    <View style={[styles.catCountBadge, active && styles.catCountBadgeActive]}>
-                      <Text
-                        style={[
-                          styles.catCountText,
-                          active && styles.catCountTextActive,
-                        ]}>
-                        {count}
-                      </Text>
-                    </View>
-                  </ApplePressable>
-                );
-              })}
-            </ScrollView>
-
-            {/* Lista de Tarjetas Desplegables */}
-            {filteredTips.length === 0 ? (
-              <View style={styles.emptyState}>
+          {/* Buscador */}
+          <View style={styles.searchWrapper}>
+            <Ionicons
+              name="search-outline"
+              size={18}
+              color={AppleTheme.colors.textTertiary}
+            />
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Buscar Maillard, alginato, botulismo, 65 °C..."
+              placeholderTextColor={AppleTheme.colors.textTertiary}
+              accessibilityLabel="Buscar fundamentos técnicos"
+              style={styles.searchInput}
+            />
+            {search.length > 0 && (
+              <ApplePressable
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar búsqueda"
+                onPress={() => {
+                  AppleHaptics.light();
+                  setSearch('');
+                }}>
                 <Ionicons
-                  name="book-outline"
-                  size={36}
+                  name="close-circle"
+                  size={18}
                   color={AppleTheme.colors.textTertiary}
                 />
-                <Text style={styles.emptyStateTitle}>No se encontraron fundamentos</Text>
-                <Text style={styles.emptyStateSubtitle}>
-                  Prueba con otro término técnico o selecciona la categoría «Todos».
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.list}>
-                {filteredTips.map((tip) => {
-                  const expanded = expandedId === tip.id;
+              </ApplePressable>
+            )}
+          </View>
 
-                  return (
+          {/* Categorías con Contador */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoriesRow}>
+            {TIP_CATEGORIES.map((cat) => {
+              const active = selectedCategory === cat.label;
+              const count = categoryCounts[cat.label] || 0;
+              return (
+                <ApplePressable
+                  key={cat.label}
+                  scaleTo={0.95}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    AppleHaptics.selection();
+                    setSelectedCategory(cat.label);
+                  }}
+                  style={[styles.categoryPill, active && styles.categoryPillActive]}>
+                  <Ionicons
+                    name={cat.icon}
+                    size={14}
+                    color={active ? '#FFFFFF' : AppleTheme.colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.categoryPillText,
+                      active && styles.categoryPillTextActive,
+                    ]}>
+                    {cat.label}
+                  </Text>
+                  <View style={[styles.catCountBadge, active && styles.catCountBadgeActive]}>
+                    <Text
+                      style={[
+                        styles.catCountText,
+                        active && styles.catCountTextActive,
+                      ]}>
+                      {count}
+                    </Text>
+                  </View>
+                </ApplePressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* Lista de Tarjetas Desplegables */}
+          {filteredTips.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="book-outline"
+                size={36}
+                color={AppleTheme.colors.textTertiary}
+              />
+              <Text style={styles.emptyStateTitle}>No se encontraron fundamentos</Text>
+              <Text style={styles.emptyStateSubtitle}>
+                Prueba con otro término técnico o limpia los filtros activos.
+              </Text>
+              <ApplePressable
+                scaleTo={0.96}
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar filtros de fundamentos"
+                onPress={() => {
+                  AppleHaptics.selection();
+                  setSearch('');
+                  setSelectedCategory('Todos');
+                }}
+                style={styles.emptyResetBtn}>
+                <Text style={styles.emptyResetText}>Mostrar todos</Text>
+              </ApplePressable>
+            </View>
+          ) : (
+            <View style={styles.list}>
+              {filteredTips.map((tip) => {
+                const expanded = expandedId === tip.id;
+
+                return (
+                  <Animated.View
+                    key={tip.id}
+                    layout={
+                      reducedMotion
+                        ? undefined
+                        : LinearTransition.springify()
+                            .damping(AppleSprings.smooth.damping!)
+                            .stiffness(AppleSprings.smooth.stiffness!)
+                    }>
                     <ApplePressable
-                      key={tip.id}
                       scaleTo={0.99}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded }}
+                      accessibilityLabel={`${tip.title}, ${tip.category}`}
                       onPress={() => handleToggleTip(tip.id)}
                       style={[styles.card, expanded && styles.cardExpanded]}>
                       <View style={styles.cardTopRow}>
@@ -333,7 +323,7 @@ export default function TipsScreen() {
                               <Ionicons
                                 name="thermometer-outline"
                                 size={12}
-                                color={AppleTheme.colors.accentWarm}
+                                color={AppleTheme.colors.accentWarmText}
                               />
                               <Text style={styles.tempBadgeText}>{tip.temperatureBadge}</Text>
                             </View>
@@ -343,8 +333,8 @@ export default function TipsScreen() {
                               styles.chevronCircle,
                               expanded && styles.chevronCircleExpanded,
                             ]}>
-                            <Ionicons
-                              name={expanded ? 'chevron-up' : 'chevron-down'}
+                            <AnimatedChevron
+                              expanded={expanded}
                               size={16}
                               color={
                                 expanded
@@ -360,7 +350,12 @@ export default function TipsScreen() {
                       <Text style={styles.cardSummary}>{tip.summary}</Text>
 
                       {expanded && (
-                        <View style={styles.expandedContent}>
+                        <Animated.View
+                          entering={
+                            reducedMotion ? FadeIn.duration(140) : FadeInDown.duration(200)
+                          }
+                          exiting={reducedMotion ? undefined : FadeOutUp.duration(150)}
+                          style={styles.expandedContent}>
                           <View style={styles.rulesBox}>
                             <Text style={styles.rulesHeading}>PRINCIPIOS CLAVE</Text>
                             {tip.keyRules.map((rule, rIdx) => (
@@ -378,7 +373,7 @@ export default function TipsScreen() {
                               <Ionicons
                                 name="warning-outline"
                                 size={18}
-                                color={AppleTheme.colors.danger}
+                                color={AppleTheme.colors.dangerText}
                               />
                               <View style={{ flex: 1 }}>
                                 <Text style={styles.warningLabel}>PUNTO CRÍTICO DE SEGURIDAD</Text>
@@ -392,21 +387,21 @@ export default function TipsScreen() {
                               <Ionicons
                                 name="sparkles"
                                 size={14}
-                                color={AppleTheme.colors.accentWarm}
+                                color={AppleTheme.colors.accentWarmText}
                               />
                               <Text style={styles.secretLabel}>MATIZ TÉCNICO DE ROBERTO</Text>
                             </View>
                             <Text style={styles.secretText}>{tip.proSecret}</Text>
                           </View>
-                        </View>
+                        </Animated.View>
                       )}
                     </ApplePressable>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        )}
+                  </Animated.View>
+                );
+              })}
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -421,75 +416,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 20,
+    width: '100%',
+    maxWidth: AppleTheme.layout.maxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 14,
     paddingBottom: 48,
   },
-  segmentContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: AppleTheme.colors.surfaceSubtle,
-    borderRadius: AppleTheme.radius.pill,
-    padding: 4,
+  segmentWrap: {
     marginBottom: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: AppleTheme.colors.borderStrong,
-  },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 42,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: AppleTheme.radius.pill,
-  },
-  segmentBtnActive: {
-    backgroundColor: AppleTheme.colors.surface,
-    ...AppleTheme.shadow.card,
-  },
-  segmentIconWrap: {
-    width: 18,
-    height: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentText: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: AppleTheme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  segmentTextActive: {
-    color: AppleTheme.colors.textPrimary,
-    fontWeight: '700',
-  },
-  segmentTag: {
-    backgroundColor: '#FAF5EF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 9,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E6D7C3',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentTagActive: {
-    backgroundColor: AppleTheme.colors.accentWarmSoft,
-    borderColor: 'rgba(196, 83, 43, 0.25)',
-  },
-  segmentTagText: {
-    fontSize: 10.5,
-    lineHeight: 13,
-    fontWeight: '700',
-    color: '#8D4F22',
-    textAlign: 'center',
-  },
-  segmentTagTextActive: {
-    color: AppleTheme.colors.accentWarm,
   },
   header: {
     marginBottom: 16,
@@ -503,7 +438,7 @@ const styles = StyleSheet.create({
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 0.9,
   },
   eyebrowPill: {
@@ -516,11 +451,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: AppleTheme.colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   title: {
     fontFamily: AppleTheme.fonts.displayBold,
     fontSize: 31,
-    fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.6,
   },
@@ -528,7 +463,7 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     color: AppleTheme.colors.textSecondary,
     marginTop: 5,
-    lineHeight: 20,
+    lineHeight: 21,
   },
   ronerCallout: {
     flexDirection: 'row',
@@ -554,41 +489,17 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  ronerCalloutBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
-    flexWrap: 'wrap',
-  },
-  ronerCalloutEyebrow: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: AppleTheme.colors.accentWarm,
-    letterSpacing: 0.6,
-  },
-  ronerCalloutPill: {
-    backgroundColor: AppleTheme.colors.surfaceSubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 8,
-  },
-  ronerCalloutPillText: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: AppleTheme.colors.textSecondary,
-  },
   ronerCalloutTitle: {
     fontSize: 14,
     fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.2,
   },
-  ronerCalloutSubtitle: {
+  ronerCalloutSub: {
     fontSize: 12,
     color: AppleTheme.colors.textSecondary,
     marginTop: 2,
-    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
   },
   searchWrapper: {
     flexDirection: 'row',
@@ -620,7 +531,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 13,
-    paddingVertical: 8,
+    minHeight: 36,
     borderRadius: AppleTheme.radius.pill,
     backgroundColor: AppleTheme.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
@@ -655,6 +566,7 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     fontWeight: '700',
     color: AppleTheme.colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   catCountTextActive: {
     color: '#FFFFFF',
@@ -671,10 +583,23 @@ const styles = StyleSheet.create({
     color: AppleTheme.colors.textPrimary,
   },
   emptyStateSubtitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: AppleTheme.colors.textSecondary,
     textAlign: 'center',
     paddingHorizontal: 24,
+  },
+  emptyResetBtn: {
+    marginTop: 6,
+    paddingHorizontal: 18,
+    minHeight: 40,
+    justifyContent: 'center',
+    borderRadius: AppleTheme.radius.pill,
+    backgroundColor: AppleTheme.colors.textPrimary,
+  },
+  emptyResetText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   list: {
     gap: 14,
@@ -705,17 +630,6 @@ const styles = StyleSheet.create({
     flex: 1,
     flexWrap: 'wrap',
   },
-  codePill: {
-    backgroundColor: AppleTheme.colors.pillBg,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: AppleTheme.radius.xs,
-  },
-  codeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: AppleTheme.colors.textPrimary,
-  },
   categoryLabel: {
     fontSize: 12,
     fontWeight: '600',
@@ -738,7 +652,8 @@ const styles = StyleSheet.create({
   tempBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
+    fontVariant: ['tabular-nums'],
   },
   chevronCircle: {
     width: 28,
@@ -754,7 +669,6 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontFamily: AppleTheme.fonts.display,
     fontSize: 19,
-    fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.3,
     marginBottom: 5,
@@ -762,7 +676,7 @@ const styles = StyleSheet.create({
   cardSummary: {
     fontSize: 14,
     color: AppleTheme.colors.textSecondary,
-    lineHeight: 20,
+    lineHeight: 20.5,
   },
   expandedContent: {
     marginTop: 14,
@@ -799,42 +713,43 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   ruleText: {
     flex: 1,
     fontSize: 14,
     color: AppleTheme.colors.textPrimary,
-    lineHeight: 20,
+    lineHeight: 20.5,
   },
   warningBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: '#FCEDEA',
+    backgroundColor: AppleTheme.colors.dangerSoft,
     padding: 13,
     borderRadius: AppleTheme.radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(210, 65, 47, 0.25)',
+    borderColor: AppleTheme.colors.dangerBorder,
   },
   warningLabel: {
     fontSize: 10,
     fontWeight: '800',
-    color: AppleTheme.colors.danger,
+    color: AppleTheme.colors.dangerText,
     letterSpacing: 0.6,
     marginBottom: 2,
   },
   warningText: {
     fontSize: 13,
     fontWeight: '600',
-    color: AppleTheme.colors.danger,
-    lineHeight: 18,
+    color: AppleTheme.colors.dangerText,
+    lineHeight: 18.5,
   },
   secretBox: {
     backgroundColor: AppleTheme.colors.accentWarmSoft,
     padding: 14,
     borderRadius: AppleTheme.radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(196, 83, 43, 0.2)',
+    borderColor: AppleTheme.colors.accentWarmBorder,
   },
   secretHeader: {
     flexDirection: 'row',
@@ -845,13 +760,12 @@ const styles = StyleSheet.create({
   secretLabel: {
     fontSize: 10.5,
     fontWeight: '800',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 0.6,
   },
   secretText: {
     fontSize: 13.5,
     color: AppleTheme.colors.textPrimary,
-    lineHeight: 19.5,
+    lineHeight: 20,
   },
 });
-

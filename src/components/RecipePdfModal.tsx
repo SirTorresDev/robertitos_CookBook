@@ -11,8 +11,10 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, { FadeIn, ZoomIn, useReducedMotion } from 'react-native-reanimated';
 import { AppleTheme } from '@/constants/appleTheme';
 import { ApplePressable } from '@/components/ApplePressable';
+import { CrossfadeIcon } from '@/components/InteractionCraft';
 import { AppleHaptics } from '@/core/haptics';
 import {
   RecipePdfData,
@@ -35,6 +37,7 @@ export function RecipePdfModal({
   recipeTitle,
   servings,
 }: RecipePdfModalProps) {
+  const reducedMotion = useReducedMotion();
   const [sharing, setSharing] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
@@ -73,12 +76,20 @@ export function RecipePdfModal({
       animationType="fade"
       onRequestClose={handleClose}>
       <View style={styles.backdrop}>
-        <View style={[styles.card, isSmallScreen && { maxHeight: '92%' }]}>
+        <Animated.View
+          entering={
+            reducedMotion
+              ? FadeIn.duration(160)
+              : ZoomIn.duration(220).withInitialValues({
+                  transform: [{ scale: 0.94 }],
+                })
+          }
+          style={[styles.card, isSmallScreen && { maxHeight: '92%' }]}>
           {/* Cabecera */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <View style={styles.pillBadge}>
-                <Ionicons name="document-text" size={13} color="#C08A3E" />
+                <Ionicons name="document-text" size={13} color={AppleTheme.colors.goldText} />
                 <Text style={styles.pillBadgeText}>FICHA TÉCNICA · A4</Text>
               </View>
               <Text style={styles.title} numberOfLines={1}>
@@ -91,6 +102,9 @@ export function RecipePdfModal({
 
             <ApplePressable
               scaleTo={0.92}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar vista previa del PDF"
               onPress={handleClose}
               style={styles.closeBtn}>
               <Ionicons
@@ -115,7 +129,7 @@ export function RecipePdfModal({
                     width: '100%',
                     height: '100%',
                     border: 'none',
-                    backgroundColor: '#FAF7F0',
+                    backgroundColor: AppleTheme.colors.surfaceWarm,
                   }}
                 />
               </View>
@@ -129,13 +143,13 @@ export function RecipePdfModal({
               </View>
             ) : (
               <View style={styles.noPreviewBox}>
-                <Ionicons name="document-text-outline" size={48} color="#C08A3E" />
+                <Ionicons name="document-text-outline" size={48} color={AppleTheme.colors.gold} />
                 <Text style={styles.noPreviewText}>Ficha Técnica A4 Generada</Text>
               </View>
             )}
 
             <View style={styles.iosTipBox}>
-              <Ionicons name="bulb-outline" size={15} color="#8A6528" />
+              <Ionicons name="bulb-outline" size={15} color={AppleTheme.colors.goldText} />
               <Text style={styles.iosTipText}>
                 Pulsa «Compartir PDF» para enviarlo por WhatsApp, AirDrop, guardarlo en Archivos o imprimirlo vía AirPrint.
               </Text>
@@ -144,12 +158,13 @@ export function RecipePdfModal({
 
           {/* Barra de Acciones Inferior */}
           <View style={styles.actionsBar}>
-            {/* Botón Principal: Compartir Nativo (WhatsApp, Archivos, AirDrop, Imprimir) */}
             <ApplePressable
               scaleTo={0.96}
               disabled={sharing}
+              accessibilityRole="button"
+              accessibilityLabel="Compartir ficha técnica en PDF"
               onPress={handleShare}
-              style={[styles.btnPrimary, sharing && { opacity: 0.8 }]}>
+              style={styles.btnPrimary}>
               {sharing ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
@@ -160,26 +175,31 @@ export function RecipePdfModal({
               </Text>
             </ApplePressable>
 
-            {/* Botón Secundario: Descargar Archivo */}
             <ApplePressable
               scaleTo={0.96}
+              accessibilityRole="button"
+              accessibilityLabel="Descargar archivo PDF"
               onPress={handleDownload}
               style={styles.btnSecondary}>
-              <Ionicons
+              <CrossfadeIcon
                 name={downloaded ? 'checkmark-circle' : 'download-outline'}
                 size={17}
-                color={downloaded ? '#3F8F5B' : AppleTheme.colors.textPrimary}
+                color={
+                  downloaded
+                    ? AppleTheme.colors.successText
+                    : AppleTheme.colors.textPrimary
+                }
               />
               <Text
                 style={[
                   styles.btnSecondaryText,
-                  downloaded && { color: '#3F8F5B' },
+                  downloaded && { color: AppleTheme.colors.successText },
                 ]}>
                 {downloaded ? 'Guardado con éxito' : 'Descargar Archivo'}
               </Text>
             </ApplePressable>
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -188,32 +208,38 @@ export function RecipePdfModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(16, 12, 8, 0.72)',
+    backgroundColor: AppleTheme.colors.scrimStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 16,
+    padding: AppleTheme.spacing.lg,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+      } as any,
+    }),
   },
   card: {
     width: '100%',
     maxWidth: 520,
     maxHeight: '86%',
-    backgroundColor: '#FAF7F0',
-    borderRadius: 24,
+    backgroundColor: AppleTheme.colors.surfaceWarm,
+    borderRadius: AppleTheme.radius.lg,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#E8DEC8',
-    ...AppleTheme.shadow.card,
+    borderColor: AppleTheme.colors.borderWarm,
+    ...AppleTheme.shadow.floating,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 18,
     paddingBottom: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E8DEC8',
-    backgroundColor: '#FAF7F0',
+    borderBottomColor: AppleTheme.colors.borderWarm,
+    backgroundColor: AppleTheme.colors.surfaceWarm,
   },
   headerLeft: {
     flex: 1,
@@ -223,59 +249,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#F5ECDA',
+    backgroundColor: AppleTheme.colors.goldSoft,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 999,
+    borderRadius: AppleTheme.radius.pill,
     alignSelf: 'flex-start',
     marginBottom: 6,
   },
   pillBadgeText: {
     fontSize: 10.5,
     fontWeight: '800',
-    color: '#9E6A1B',
+    color: AppleTheme.colors.goldText,
     letterSpacing: 0.6,
   },
   title: {
     fontFamily: AppleTheme.fonts.display,
     fontSize: 20,
-    fontWeight: '700',
-    color: '#1E1915',
+    color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 12.5,
-    color: '#7A6E63',
+    color: AppleTheme.colors.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#EFE8DA',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: AppleTheme.colors.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
   },
   previewScroll: {
     flex: 1,
-    backgroundColor: '#F0E9DA',
+    backgroundColor: AppleTheme.colors.surfaceSubtle,
   },
   previewScrollContent: {
-    padding: 16,
+    padding: AppleTheme.spacing.lg,
     alignItems: 'center',
   },
   sheetShadowWrap: {
     width: '100%',
     maxWidth: 420,
     aspectRatio: 210 / 297,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
+    backgroundColor: AppleTheme.colors.surface,
+    borderRadius: AppleTheme.radius.xs,
     overflow: 'hidden',
-    shadowColor: '#2B1C0E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    elevation: 6,
+    ...AppleTheme.shadow.floating,
   },
   previewImage: {
     width: '100%',
@@ -285,8 +307,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     height: 280,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    backgroundColor: AppleTheme.colors.surface,
+    borderRadius: AppleTheme.radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -294,18 +316,18 @@ const styles = StyleSheet.create({
   noPreviewText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#7A6E63',
+    color: AppleTheme.colors.textSecondary,
   },
   iosTipBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#FBF5E8',
+    backgroundColor: AppleTheme.colors.goldSoft,
     borderWidth: 1,
-    borderColor: '#E6D7B8',
+    borderColor: AppleTheme.colors.goldBorder,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: AppleTheme.radius.sm,
     marginTop: 14,
     maxWidth: 420,
     width: '100%',
@@ -314,31 +336,27 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11.5,
     lineHeight: 16,
-    color: '#73521E',
+    color: AppleTheme.colors.goldText,
   },
   actionsBar: {
-    paddingHorizontal: 20,
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 14,
     paddingBottom: 18,
-    backgroundColor: '#FAF7F0',
+    backgroundColor: AppleTheme.colors.surfaceWarm,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E8DEC8',
+    borderTopColor: AppleTheme.colors.borderWarm,
     gap: 10,
   },
   btnPrimary: {
     width: '100%',
     height: 48,
     borderRadius: AppleTheme.radius.pill,
-    backgroundColor: '#1E1915',
+    backgroundColor: AppleTheme.colors.textPrimary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    shadowColor: '#1E1915',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 8,
-    elevation: 3,
+    ...AppleTheme.shadow.card,
   },
   btnPrimaryText: {
     fontSize: 15.5,
@@ -350,9 +368,9 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 44,
     borderRadius: AppleTheme.radius.pill,
-    backgroundColor: '#F3ECE0',
+    backgroundColor: AppleTheme.colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: '#DFCBB0',
+    borderColor: AppleTheme.colors.borderWarm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -361,6 +379,6 @@ const styles = StyleSheet.create({
   btnSecondaryText: {
     fontSize: 13.5,
     fontWeight: '600',
-    color: '#1E1915',
+    color: AppleTheme.colors.textPrimary,
   },
 });

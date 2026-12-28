@@ -5,14 +5,17 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  SafeAreaView,
   Alert,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
+  FadeIn,
   FadeInDown,
+  FadeOutUp,
   LinearTransition,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import { useCookBookStore } from '@/store/useCookBookStore';
 import {
@@ -22,6 +25,12 @@ import {
 } from '@/types/cookbook';
 import { AppleTheme, AppleSprings } from '@/constants/appleTheme';
 import { ApplePressable } from '@/components/ApplePressable';
+import {
+  AnimatedProgressBar,
+  CrossfadeIcon,
+  PulseConfirmView,
+} from '@/components/InteractionCraft';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { AppleHaptics } from '@/core/haptics';
 
 type FilterMode = 'pending' | 'acquired' | 'all';
@@ -36,6 +45,7 @@ const CATEGORIES: Exclude<UtensilCategory, 'Todos'>[] = [
 ];
 
 export default function UtensilsScreen() {
+  const reducedMotion = useReducedMotion();
   const utensils = useCookBookStore((s) => s.utensils);
   const toggleUtensilAcquired = useCookBookStore((s) => s.toggleUtensilAcquired);
   const addUtensil = useCookBookStore((s) => s.addUtensil);
@@ -46,6 +56,7 @@ export default function UtensilsScreen() {
 
   // Estado formulario rápido
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState(false);
   const [usedFor, setUsedFor] = useState('');
   const [estimatedPrice, setEstimatedPrice] = useState('');
   const [priority, setPriority] = useState<UtensilPriority>('Necesito');
@@ -102,7 +113,11 @@ export default function UtensilsScreen() {
 
   const handleCreateUtensil = async () => {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setNameError(true);
+      AppleHaptics.medium();
+      return;
+    }
     AppleHaptics.success();
     const newItem: KitchenUtensil = {
       id: `ut-${Date.now()}`,
@@ -116,13 +131,16 @@ export default function UtensilsScreen() {
     };
     await addUtensil(newItem);
     setName('');
+    setNameError(false);
     setUsedFor('');
     setEstimatedPrice('');
     setShowAddForm(false);
   };
 
+  const progressRatio = stats.total > 0 ? stats.owned / stats.total : 0;
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
@@ -130,18 +148,22 @@ export default function UtensilsScreen() {
         keyboardShouldPersistTaps="handled">
         {/* Cabecera */}
         <Animated.View
-          entering={FadeInDown.duration(400).springify()}
+          entering={reducedMotion ? FadeIn.duration(160) : FadeInDown.duration(280)}
           style={styles.header}>
           <View style={styles.headerTopRow}>
             <Text style={styles.eyebrow}>EQUIPAMIENTO TÉCNICO</Text>
             <ApplePressable
               scaleTo={0.94}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel={showAddForm ? 'Cerrar formulario' : 'Añadir utensilio'}
               onPress={() => {
                 AppleHaptics.selection();
+                setNameError(false);
                 setShowAddForm((v) => !v);
               }}
               style={styles.newBtn}>
-              <Ionicons
+              <CrossfadeIcon
                 name={showAddForm ? 'close' : 'add'}
                 size={16}
                 color="#FFFFFF"
@@ -159,9 +181,7 @@ export default function UtensilsScreen() {
         </Animated.View>
 
         {/* Tarjeta de Resumen / Progreso */}
-        <Animated.View
-          entering={FadeInDown.delay(60).duration(400).springify()}
-          style={styles.summaryCard}>
+        <View style={styles.summaryCard}>
           <View style={styles.summaryStatsRow}>
             <View>
               <Text style={styles.summaryBigNumber}>
@@ -177,50 +197,58 @@ export default function UtensilsScreen() {
             </View>
           </View>
 
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  width: `${
-                    stats.total > 0 ? Math.round((stats.owned / stats.total) * 100) : 0
-                  }%`,
-                },
-              ]}
-            />
-          </View>
-        </Animated.View>
+          <AnimatedProgressBar progress={progressRatio} />
+        </View>
 
         {/* Formulario Rápido Desplegable */}
         {showAddForm && (
           <Animated.View
-            entering={FadeInDown.duration(320).springify()}
+            entering={reducedMotion ? FadeIn.duration(150) : FadeInDown.duration(220)}
+            exiting={reducedMotion ? undefined : FadeOutUp.duration(180)}
             style={styles.formCard}>
             <Text style={styles.formTitle}>Nuevo Utensilio que Quiero / Necesito</Text>
 
+            <Text style={styles.miniLabel}>Nombre del utensilio *</Text>
             <TextInput
               value={name}
-              onChangeText={setName}
+              onChangeText={(txt) => {
+                setName(txt);
+                if (txt.trim()) setNameError(false);
+              }}
               placeholder="Ej. Mandolina Japonesa Benriner, Roner, Sifón..."
               placeholderTextColor={AppleTheme.colors.textTertiary}
-              style={styles.input}
+              accessibilityLabel="Nombre del utensilio"
+              style={[styles.input, nameError && styles.inputError]}
             />
+            {nameError && (
+              <Text style={styles.errorText}>
+                Introduce el nombre del utensilio para guardarlo.
+              </Text>
+            )}
 
             <View style={styles.rowInputs}>
-              <TextInput
-                value={usedFor}
-                onChangeText={setUsedFor}
-                placeholder="¿Para qué técnica o receta?"
-                placeholderTextColor={AppleTheme.colors.textTertiary}
-                style={[styles.input, { flex: 1 }]}
-              />
-              <TextInput
-                value={estimatedPrice}
-                onChangeText={setEstimatedPrice}
-                placeholder="Precio (ej. 45€)"
-                placeholderTextColor={AppleTheme.colors.textTertiary}
-                style={[styles.input, { width: 115 }]}
-              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.miniLabel}>Uso o receta</Text>
+                <TextInput
+                  value={usedFor}
+                  onChangeText={setUsedFor}
+                  placeholder="¿Para qué técnica?"
+                  placeholderTextColor={AppleTheme.colors.textTertiary}
+                  accessibilityLabel="Uso o técnica del utensilio"
+                  style={styles.input}
+                />
+              </View>
+              <View style={{ width: 118 }}>
+                <Text style={styles.miniLabel}>Precio est.</Text>
+                <TextInput
+                  value={estimatedPrice}
+                  onChangeText={setEstimatedPrice}
+                  placeholder="Ej. 45 €"
+                  placeholderTextColor={AppleTheme.colors.textTertiary}
+                  accessibilityLabel="Precio estimado"
+                  style={styles.input}
+                />
+              </View>
             </View>
 
             <Text style={styles.miniLabel}>Prioridad</Text>
@@ -231,6 +259,8 @@ export default function UtensilsScreen() {
                   <ApplePressable
                     key={p}
                     scaleTo={0.95}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
                     onPress={() => {
                       AppleHaptics.selection();
                       setPriority(p);
@@ -255,6 +285,8 @@ export default function UtensilsScreen() {
                   <ApplePressable
                     key={c}
                     scaleTo={0.95}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
                     onPress={() => {
                       AppleHaptics.selection();
                       setCategory(c);
@@ -270,6 +302,8 @@ export default function UtensilsScreen() {
 
             <ApplePressable
               scaleTo={0.97}
+              accessibilityRole="button"
+              accessibilityLabel="Guardar utensilio en checklist"
               onPress={handleCreateUtensil}
               style={styles.saveBtn}>
               <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
@@ -278,124 +312,153 @@ export default function UtensilsScreen() {
           </Animated.View>
         )}
 
-        {/* Selector Segmentado Estilo iOS */}
-        <View style={styles.segmentedControl}>
-          {(
-            [
-              { key: 'all', label: `Todos (${stats.total})` },
-              { key: 'pending', label: `Necesito (${stats.pending})` },
-              { key: 'acquired', label: `Ya tengo (${stats.owned})` },
-            ] as const
-          ).map((seg) => {
-            const active = filterMode === seg.key;
-            return (
-              <ApplePressable
-                key={seg.key}
-                scaleTo={0.97}
-                onPress={() => {
-                  AppleHaptics.selection();
-                  setFilterMode(seg.key);
-                }}
-                style={[styles.segmentBtn, active && styles.segmentBtnActive]}>
-                <Text
-                  style={[
-                    styles.segmentBtnText,
-                    active && styles.segmentBtnTextActive,
-                  ]}>
-                  {seg.label}
-                </Text>
-              </ApplePressable>
-            );
-          })}
-        </View>
+        {/* Selector Segmentado Unificado */}
+        <SegmentedControl
+          variant="rounded"
+          options={[
+            { key: 'all', label: 'Todos', badge: stats.total },
+            { key: 'pending', label: 'Necesito', badge: stats.pending },
+            { key: 'acquired', label: 'Ya tengo', badge: stats.owned },
+          ]}
+          value={filterMode}
+          onChange={setFilterMode}
+          style={styles.segmentWrap}
+        />
 
         {/* Lista Interactiva de Utensilios */}
         <View style={styles.list}>
-          {filteredUtensils.map((item, idx) => (
-            <Animated.View
-              key={item.id}
-              entering={FadeInDown.delay(Math.min(idx * 40, 240))
-                .duration(380)
-                .springify()}
-              layout={LinearTransition.springify()
-                .damping(AppleSprings.smooth.damping!)
-                .stiffness(AppleSprings.smooth.stiffness!)}>
-              <View
-                style={[styles.itemCard, item.acquired && styles.itemCardOwned]}>
-                <ApplePressable
-                  scaleTo={0.985}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: item.acquired }}
-                  accessibilityLabel={`${item.name}, ${item.acquired ? 'adquirido' : 'pendiente'}`}
-                  onPress={() => {
-                    AppleHaptics.medium();
-                    toggleUtensilAcquired(item.id);
-                  }}
-                  style={styles.itemMainTouchArea}>
-                  <View style={styles.checkCol}>
-                    <Ionicons
-                      name={item.acquired ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={26}
-                      color={
-                        item.acquired
-                          ? AppleTheme.colors.success
-                          : AppleTheme.colors.textTertiary
-                      }
-                    />
-                  </View>
-
-                  <View style={styles.itemBody}>
-                    <View style={styles.itemMetaRow}>
-                      <View
-                        style={[
-                          styles.priorityPill,
-                          item.priority === 'Necesito' && styles.priorityNeed,
-                          item.priority === 'Capricho Chef' && styles.priorityWish,
-                        ]}>
-                        <Text
-                          style={[
-                            styles.priorityText,
-                            item.priority === 'Necesito' && {
-                              color: AppleTheme.colors.accentWarm,
-                            },
-                          ]}>
-                          {item.acquired ? 'En mi cocina' : item.priority}
-                        </Text>
-                      </View>
-
-                      <Text style={styles.categoryText}>{item.category}</Text>
-                      {item.estimatedPrice && (
-                        <Text style={styles.priceText}>{item.estimatedPrice}</Text>
-                      )}
+          {filteredUtensils.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons
+                name="checkbox-outline"
+                size={32}
+                color={AppleTheme.colors.textTertiary}
+              />
+              <Text style={styles.emptyTitle}>
+                {filterMode === 'pending'
+                  ? '¡Ya tienes todo tu equipamiento!'
+                  : 'No hay utensilios en esta vista'}
+              </Text>
+              <ApplePressable
+                scaleTo={0.96}
+                accessibilityRole="button"
+                accessibilityLabel="Ver todos los utensilios"
+                onPress={() => {
+                  AppleHaptics.selection();
+                  setFilterMode('all');
+                }}
+                style={styles.emptyBtn}>
+                <Text style={styles.emptyBtnText}>Ver todos los utensilios</Text>
+              </ApplePressable>
+            </View>
+          ) : (
+            filteredUtensils.map((item, idx) => (
+              <Animated.View
+                key={item.id}
+                entering={
+                  reducedMotion
+                    ? FadeIn.duration(150)
+                    : FadeInDown.delay(Math.min(idx * 35, 180)).duration(240)
+                }
+                layout={
+                  reducedMotion
+                    ? undefined
+                    : LinearTransition.springify()
+                        .damping(AppleSprings.smooth.damping!)
+                        .stiffness(AppleSprings.smooth.stiffness!)
+                }>
+                <View
+                  style={[styles.itemCard, item.acquired && styles.itemCardOwned]}>
+                  <ApplePressable
+                    scaleTo={0.985}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: item.acquired }}
+                    accessibilityLabel={`${item.name}, ${item.acquired ? 'adquirido' : 'pendiente'}`}
+                    onPress={() => {
+                      AppleHaptics.medium();
+                      toggleUtensilAcquired(item.id);
+                    }}
+                    style={styles.itemMainTouchArea}>
+                    <View style={styles.checkCol}>
+                      <PulseConfirmView
+                        active={item.acquired}
+                        haloColor={AppleTheme.colors.successSoft}>
+                        <Ionicons
+                          name={item.acquired ? 'checkmark-circle' : 'ellipse-outline'}
+                          size={26}
+                          color={
+                            item.acquired
+                              ? AppleTheme.colors.success
+                              : AppleTheme.colors.textTertiary
+                          }
+                        />
+                      </PulseConfirmView>
                     </View>
 
-                    <Text
-                      style={[
-                        styles.itemTitle,
-                        item.acquired && styles.itemTitleOwned,
-                      ]}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.itemUsedFor}>{item.usedFor}</Text>
-                  </View>
-                </ApplePressable>
+                    <View style={styles.itemBody}>
+                      <View style={styles.itemMetaRow}>
+                        <View
+                          style={[
+                            styles.priorityPill,
+                            !item.acquired && item.priority === 'Necesito' && styles.priorityNeed,
+                            !item.acquired &&
+                              item.priority === 'Capricho Chef' &&
+                              styles.priorityWish,
+                            item.acquired && styles.priorityOwned,
+                          ]}>
+                          <Text
+                            style={[
+                              styles.priorityText,
+                              !item.acquired &&
+                                item.priority === 'Necesito' && {
+                                  color: AppleTheme.colors.accentWarmText,
+                                },
+                              !item.acquired &&
+                                item.priority === 'Capricho Chef' && {
+                                  color: AppleTheme.colors.warningText,
+                                },
+                              item.acquired && {
+                                color: AppleTheme.colors.successText,
+                              },
+                            ]}>
+                            {item.acquired ? 'En mi cocina' : item.priority}
+                          </Text>
+                        </View>
 
-                <ApplePressable
-                  scaleTo={0.88}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Eliminar ${item.name}`}
-                  onPress={() => handleDeleteUtensil(item)}
-                  style={styles.deleteBtn}>
-                  <Ionicons
-                    name="trash-outline"
-                    size={18}
-                    color={AppleTheme.colors.danger}
-                  />
-                </ApplePressable>
-              </View>
-            </Animated.View>
-          ))}
+                        <Text style={styles.categoryText}>{item.category}</Text>
+                        {item.estimatedPrice && (
+                          <Text style={styles.priceText}>{item.estimatedPrice}</Text>
+                        )}
+                      </View>
+
+                      <Text
+                        style={[
+                          styles.itemTitle,
+                          item.acquired && styles.itemTitleOwned,
+                        ]}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.itemUsedFor}>{item.usedFor}</Text>
+                    </View>
+                  </ApplePressable>
+
+                  <ApplePressable
+                    scaleTo={0.88}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Eliminar ${item.name}`}
+                    onPress={() => handleDeleteUtensil(item)}
+                    style={styles.deleteBtn}>
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={AppleTheme.colors.dangerText}
+                    />
+                  </ApplePressable>
+                </View>
+              </Animated.View>
+            ))
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -411,7 +474,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 20,
+    width: '100%',
+    maxWidth: AppleTheme.layout.maxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 14,
     paddingBottom: 42,
   },
@@ -427,7 +493,7 @@ const styles = StyleSheet.create({
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 0.8,
   },
   newBtn: {
@@ -436,7 +502,7 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: AppleTheme.colors.textPrimary,
     paddingHorizontal: 13,
-    paddingVertical: 7,
+    minHeight: 34,
     borderRadius: AppleTheme.radius.pill,
   },
   newBtnText: {
@@ -445,16 +511,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   title: {
+    fontFamily: AppleTheme.fonts.displayBold,
     fontSize: 31,
-    fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
-    letterSpacing: -0.8,
+    letterSpacing: -0.6,
   },
   subtitle: {
     fontSize: 14.5,
     color: AppleTheme.colors.textSecondary,
     marginTop: 4,
-    lineHeight: 20,
+    lineHeight: 21,
   },
   summaryCard: {
     backgroundColor: AppleTheme.colors.surface,
@@ -476,6 +542,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
     letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
   },
   summarySlash: {
     fontSize: 18,
@@ -496,18 +563,8 @@ const styles = StyleSheet.create({
   pendingBadgeText: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
-  },
-  progressTrack: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: AppleTheme.colors.pillBg,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: AppleTheme.colors.textPrimary,
-    borderRadius: 4,
+    color: AppleTheme.colors.accentWarmText,
+    fontVariant: ['tabular-nums'],
   },
   formCard: {
     backgroundColor: AppleTheme.colors.surface,
@@ -516,7 +573,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: AppleTheme.colors.borderStrong,
-    gap: 10,
+    gap: 8,
     ...AppleTheme.shadow.card,
   },
   formTitle: {
@@ -537,6 +594,16 @@ const styles = StyleSheet.create({
     minWidth: 0,
     maxWidth: '100%',
   },
+  inputError: {
+    borderColor: AppleTheme.colors.danger,
+    borderWidth: 1.5,
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: AppleTheme.colors.dangerText,
+    marginTop: -2,
+  },
   rowInputs: {
     flexDirection: 'row',
     gap: 8,
@@ -545,9 +612,10 @@ const styles = StyleSheet.create({
   },
   miniLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: AppleTheme.colors.textSecondary,
     marginTop: 4,
+    marginBottom: 3,
   },
   chipsWrap: {
     flexDirection: 'row',
@@ -556,7 +624,8 @@ const styles = StyleSheet.create({
   },
   chip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: 34,
+    justifyContent: 'center',
     borderRadius: AppleTheme.radius.pill,
     backgroundColor: AppleTheme.colors.pillBg,
   },
@@ -572,7 +641,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   saveBtn: {
-    marginTop: 6,
+    marginTop: 8,
     backgroundColor: AppleTheme.colors.textPrimary,
     height: 46,
     borderRadius: AppleTheme.radius.pill,
@@ -586,34 +655,40 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: '700',
   },
-  segmentedControl: {
-    flexDirection: 'row',
-    backgroundColor: AppleTheme.colors.pillBg,
-    borderRadius: AppleTheme.radius.sm,
-    padding: 3,
+  segmentWrap: {
     marginBottom: 16,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  segmentBtnActive: {
-    backgroundColor: AppleTheme.colors.surface,
-    ...AppleTheme.shadow.card,
-  },
-  segmentBtnText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: AppleTheme.colors.textSecondary,
-  },
-  segmentBtnTextActive: {
-    color: AppleTheme.colors.textPrimary,
-    fontWeight: '700',
   },
   list: {
     gap: 12,
+  },
+  emptyCard: {
+    backgroundColor: AppleTheme.colors.surface,
+    borderRadius: AppleTheme.radius.lg,
+    padding: 28,
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: AppleTheme.colors.border,
+    ...AppleTheme.shadow.card,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: AppleTheme.colors.textPrimary,
+    textAlign: 'center',
+  },
+  emptyBtn: {
+    marginTop: 4,
+    paddingHorizontal: 18,
+    minHeight: 40,
+    justifyContent: 'center',
+    borderRadius: AppleTheme.radius.pill,
+    backgroundColor: AppleTheme.colors.textPrimary,
+  },
+  emptyBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   itemCard: {
     backgroundColor: AppleTheme.colors.surface,
@@ -662,6 +737,9 @@ const styles = StyleSheet.create({
   priorityWish: {
     backgroundColor: AppleTheme.colors.warningSoft,
   },
+  priorityOwned: {
+    backgroundColor: AppleTheme.colors.successSoft,
+  },
   priorityText: {
     fontSize: 10.5,
     fontWeight: '700',
@@ -676,6 +754,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   itemTitle: {
     fontSize: 16,
@@ -691,7 +770,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: AppleTheme.colors.textSecondary,
     marginTop: 3,
-    lineHeight: 18,
+    lineHeight: 18.5,
   },
   deleteBtn: {
     width: 40,
@@ -701,7 +780,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(210, 65, 47, 0.15)',
+    borderColor: AppleTheme.colors.dangerBorder,
     marginLeft: 4,
   },
 });

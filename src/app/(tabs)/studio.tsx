@@ -5,13 +5,18 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  SafeAreaView,
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOutUp,
+  useReducedMotion,
+} from 'react-native-reanimated';
 import { useCookBookStore } from '@/store/useCookBookStore';
 import {
   Ingredient,
@@ -25,6 +30,11 @@ import {
 import { getFirebaseProjectInfo } from '@/core/firebase';
 import { AppleTheme } from '@/constants/appleTheme';
 import { ApplePressable } from '@/components/ApplePressable';
+import {
+  CrossfadeIcon,
+  RecordingPulseIndicator,
+} from '@/components/InteractionCraft';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { AppleHaptics } from '@/core/haptics';
 import {
   analyzeRecipeFromImage,
@@ -65,6 +75,7 @@ const UTENSIL_CATEGORIES: Exclude<UtensilCategory, 'Todos'>[] = [
 const UTENSIL_PRIORITIES: UtensilPriority[] = ['Necesito', 'Capricho Chef', 'Básico'];
 
 export default function StudioScreen() {
+  const reducedMotion = useReducedMotion();
   const recipes = useCookBookStore((s) => s.recipes);
   const addRecipe = useCookBookStore((s) => s.addRecipe);
   const updateRecipe = useCookBookStore((s) => s.updateRecipe);
@@ -76,6 +87,7 @@ export default function StudioScreen() {
 
   const [mode, setMode] = useState<CreationMode>('recipe');
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [formTitleError, setFormTitleError] = useState<string | null>(null);
   const [scanningImage, setScanningImage] = useState(false);
   const [showAiConfig, setShowAiConfig] = useState(false);
   const [geminiKey, setGeminiKey] = useState('');
@@ -158,7 +170,7 @@ export default function StudioScreen() {
       // Detener grabación y procesar con IA
       setIsRecordingVoice(false);
       setProcessingVoice(true);
-      setStatusFeedback('🎙️ Procesando tu voz con IA para estructurar y guardar...');
+      setStatusFeedback('Procesando tu voz con IA para estructurar y guardar...');
       try {
         const recorded = await voiceHandleRef.current?.stop();
         voiceHandleRef.current = null;
@@ -181,7 +193,7 @@ export default function StudioScreen() {
       AppleHaptics.medium();
       setVoiceTranscript('');
       setStatusFeedback(
-        '🎙️ Escuchando... Di una receta, un restaurante o algo que necesites comprar y pulsa Detener.'
+        'Escuchando... Di una receta, un restaurante o algo que necesites comprar y pulsa Detener.'
       );
       const handle = await startVoiceCapture({
         onTranscriptUpdate: (liveText) => {
@@ -242,7 +254,7 @@ export default function StudioScreen() {
 
         AppleHaptics.success();
         setStatusFeedback(
-          `✨ Receta "${rec.title}" estructurada con IA. Revisa los campos abajo y pulsa "Guardar en Robertito´s CookBook".`
+          `Receta "${rec.title}" estructurada con IA. Revisa los campos abajo y pulsa "Guardar en Robertito´s CookBook".`
         );
       } else if (result.kind === 'place' && result.place) {
         const pl = result.place;
@@ -254,7 +266,7 @@ export default function StudioScreen() {
 
         AppleHaptics.success();
         setStatusFeedback(
-          `✨ Sitio "${pl.name}" (${pl.city}) estructurado con IA. Revisa los datos abajo y pulsa "Guardar en Robertito´s CookBook".`
+          `Sitio "${pl.name}" (${pl.city}) estructurado con IA. Revisa los datos abajo y pulsa "Guardar en Robertito´s CookBook".`
         );
       } else if (result.kind === 'utensil' && result.utensil) {
         const ut = result.utensil;
@@ -267,7 +279,7 @@ export default function StudioScreen() {
 
         AppleHaptics.success();
         setStatusFeedback(
-          `✨ "${ut.name}" estructurado con IA en el formulario. Revisa los datos abajo y pulsa "Guardar en Robertito´s CookBook".`
+          `"${ut.name}" estructurado con IA en el formulario. Revisa los datos abajo y pulsa "Guardar en Robertito´s CookBook".`
         );
       } else if (result.kind === 'tip' && result.tip) {
         const tp = result.tip;
@@ -278,7 +290,7 @@ export default function StudioScreen() {
 
         AppleHaptics.success();
         setStatusFeedback(
-          `✨ Técnica "${tp.title}" estructurada con IA. Revisa los datos abajo y pulsa "Guardar en Robertito´s CookBook".`
+          `Técnica "${tp.title}" estructurada con IA. Revisa los datos abajo y pulsa "Guardar en Robertito´s CookBook".`
         );
       }
     } finally {
@@ -305,8 +317,8 @@ export default function StudioScreen() {
       AppleHaptics.success();
       setStatusFeedback(
         draft.usedAiVision
-          ? '✨ ¡Receta escaneada y estructurada automáticamente! Revisa los campos abajo y pulsa Guardar.'
-          : '📸 Fotografía importada al formulario. Completa o pega el texto de la foto (Live Text) y pulsa Guardar.'
+          ? 'Receta escaneada y estructurada automáticamente. Revisa los campos abajo y pulsa Guardar.'
+          : 'Fotografía importada al formulario. Completa o pega el texto de la foto (Live Text) y pulsa Guardar.'
       );
     } catch (err: any) {
       Alert.alert('Escáner de Recetas', err?.message || 'No se pudo procesar la imagen.');
@@ -321,16 +333,18 @@ export default function StudioScreen() {
     const draft = parseRecipeFromRawText(rawTextToScan, rImageUrl || undefined);
     applyScannedDraftToForm(draft);
     setRawTextToScan('');
-    setStatusFeedback('✨ Texto escaneado convertido en ingredientes y pasos con timers.');
+    setStatusFeedback('Texto escaneado convertido en ingredientes y pasos con timers.');
   };
 
   const handleSaveNewItem = async () => {
-    AppleHaptics.success();
+    setFormTitleError(null);
     if (mode === 'recipe') {
       if (!rTitle.trim()) {
-        Alert.alert('Falta el título', 'Escribe un nombre para la receta.');
+        AppleHaptics.medium();
+        setFormTitleError('Escribe un título para la receta antes de guardar.');
         return;
       }
+      AppleHaptics.success();
       const validIngredients = rIngredients
         .filter((i) => i.name.trim().length > 0)
         .map((i) => ({ ...i, name: i.name.trim() }));
@@ -421,9 +435,11 @@ export default function StudioScreen() {
       setStatusFeedback('¡Receta añadida a Robertito´s CookBook! Ya puedes verla en la pestaña Recetas.');
     } else if (mode === 'utensil') {
       if (!uName.trim()) {
-        Alert.alert('Falta el nombre', 'Indica qué utensilio o cosa necesitas.');
+        AppleHaptics.medium();
+        setFormTitleError('Indica qué utensilio o producto necesitas.');
         return;
       }
+      AppleHaptics.success();
       await addUtensil({
         id: `ut-${Date.now()}`,
         name: uName.trim(),
@@ -439,7 +455,12 @@ export default function StudioScreen() {
       setUPrice('');
       setStatusFeedback('¡Guardado en tu lista de Utensilios / Cosas que necesitas!');
     } else if (mode === 'tip') {
-      if (!tTitle.trim()) return;
+      if (!tTitle.trim()) {
+        AppleHaptics.medium();
+        setFormTitleError('Escribe un título para la técnica.');
+        return;
+      }
+      AppleHaptics.success();
       await addTip({
         id: `tip-${Date.now()}`,
         code: 'PRO',
@@ -456,7 +477,12 @@ export default function StudioScreen() {
       setTSecret('');
       setStatusFeedback('¡Nueva técnica añadida a tu manual!');
     } else {
-      if (!pName.trim()) return;
+      if (!pName.trim()) {
+        AppleHaptics.medium();
+        setFormTitleError('Indica el nombre del sitio para guardarlo.');
+        return;
+      }
+      AppleHaptics.success();
       await addPlace({
         id: `place-${Date.now()}`,
         name: pName.trim(),
@@ -487,14 +513,14 @@ export default function StudioScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
         <Animated.View
-          entering={FadeInDown.duration(400).springify()}
+          entering={reducedMotion ? FadeIn.duration(160) : FadeInDown.duration(280)}
           style={styles.header}>
           <Text style={styles.eyebrow}>CREAR, ESCANEAR & DICTAR CON IA</Text>
           <Text style={styles.title}>Añadir a mi CookBook</Text>
@@ -504,8 +530,7 @@ export default function StudioScreen() {
         </Animated.View>
 
         {/* Tarjeta Unificada: Escanear Receta (Foto, Galería o Dictar por Voz) */}
-        <Animated.View
-          entering={FadeInDown.delay(30).duration(400).springify()}
+        <View
           style={[
             styles.scannerCard,
             isRecordingVoice && styles.scannerCardRecording,
@@ -517,7 +542,7 @@ export default function StudioScreen() {
                   styles.scannerIconBadge,
                   isRecordingVoice && styles.scannerIconBadgeRecording,
                 ]}>
-                <Ionicons
+                <CrossfadeIcon
                   name={isRecordingVoice ? 'mic' : 'scan'}
                   size={19}
                   color="#FFFFFF"
@@ -532,7 +557,14 @@ export default function StudioScreen() {
             </View>
 
             <ApplePressable
-              onPress={() => setShowAiConfig((v) => !v)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Configurar clave de IA y texto rápido"
+              accessibilityState={{ expanded: showAiConfig }}
+              onPress={() => {
+                AppleHaptics.selection();
+                setShowAiConfig((v) => !v);
+              }}
               style={styles.aiGearBtn}>
               <Ionicons
                 name="sparkles-outline"
@@ -584,7 +616,7 @@ export default function StudioScreen() {
                 styles.scanVoiceBtn,
                 isRecordingVoice && styles.scanVoiceBtnActive,
               ]}>
-              <Ionicons
+              <CrossfadeIcon
                 name={isRecordingVoice ? 'stop' : 'mic'}
                 size={20}
                 color={isRecordingVoice ? '#FFFFFF' : AppleTheme.colors.accentWarm}
@@ -594,12 +626,14 @@ export default function StudioScreen() {
 
           {/* Indicador de escucha en vivo */}
           {isRecordingVoice && (
-            <View style={styles.voiceLiveStatus}>
-              <View style={styles.recordingPulseDot} />
+            <Animated.View
+              entering={FadeIn.duration(180)}
+              style={styles.voiceLiveStatus}>
+              <RecordingPulseIndicator />
               <Text style={styles.voiceLiveStatusText}>
                 Escuchando en vivo... Di los ingredientes y pasos de tu receta. Pulsa Detener para estructurar.
               </Text>
-            </View>
+            </Animated.View>
           )}
 
           {/* Indicador de procesamiento con IA */}
@@ -643,7 +677,10 @@ export default function StudioScreen() {
           )}
 
           {showAiConfig && (
-            <View style={styles.aiConfigBox}>
+            <Animated.View
+              entering={reducedMotion ? FadeIn.duration(150) : FadeInDown.duration(220)}
+              exiting={reducedMotion ? undefined : FadeOutUp.duration(160)}
+              style={styles.aiConfigBox}>
               <Text style={styles.aiConfigLabel}>
                 Clave Gemini IA (para Voz IA y OCR Vision) o pega texto con Live Text de iOS:
               </Text>
@@ -686,50 +723,52 @@ export default function StudioScreen() {
                   </Text>
                 </ApplePressable>
               )}
-            </View>
+            </Animated.View>
           )}
-        </Animated.View>
-
-        {statusFeedback && (
-          <View style={styles.feedbackBanner}>
-            <Text style={styles.feedbackText}>{statusFeedback}</Text>
-          </View>
-        )}
-
-        {/* Selector de Creación Manual */}
-        <View style={styles.segmentedControl}>
-          {(
-            [
-              { key: 'recipe', label: 'Receta' },
-              { key: 'place', label: 'Sitio' },
-              { key: 'utensil', label: 'Necesito' },
-              { key: 'tip', label: 'Técnica' },
-            ] as const
-          ).map((item) => {
-            const active = mode === item.key;
-            return (
-              <ApplePressable
-                key={item.key}
-                scaleTo={0.97}
-                onPress={() => {
-                  AppleHaptics.selection();
-                  setMode(item.key);
-                }}
-                style={[styles.segmentBtn, active && styles.segmentBtnActive]}>
-                <Text
-                  style={[
-                    styles.segmentText,
-                    active && styles.segmentTextActive,
-                  ]}>
-                  {item.label}
-                </Text>
-              </ApplePressable>
-            );
-          })}
         </View>
 
+        {statusFeedback && (
+          <Animated.View
+            entering={reducedMotion ? FadeIn.duration(150) : FadeInDown.duration(200)}
+            exiting={reducedMotion ? undefined : FadeOutUp.duration(160)}
+            style={styles.feedbackBanner}>
+            <Ionicons
+              name={isRecordingVoice ? 'mic' : 'sparkles'}
+              size={16}
+              color={AppleTheme.colors.accentWarmText}
+            />
+            <Text style={styles.feedbackText}>{statusFeedback}</Text>
+          </Animated.View>
+        )}
+
+        {/* Selector de Creación Manual Unificado */}
+        <SegmentedControl
+          variant="rounded"
+          options={[
+            { key: 'recipe', label: 'Receta' },
+            { key: 'place', label: 'Sitio' },
+            { key: 'utensil', label: 'Necesito' },
+            { key: 'tip', label: 'Técnica' },
+          ]}
+          value={mode}
+          onChange={(nextMode) => {
+            setFormTitleError(null);
+            setMode(nextMode);
+          }}
+          style={styles.segmentWrap}
+        />
+
         {/* Formulario Completo */}
-        <View style={styles.formCard}>
+        <Animated.View
+          key={`studio-mode-${mode}`}
+          entering={FadeIn.duration(AppleTheme.motion.micro)}
+          style={styles.formCard}>
+          {formTitleError && (
+            <View style={styles.inlineErrorBanner}>
+              <Ionicons name="alert-circle" size={16} color={AppleTheme.colors.dangerText} />
+              <Text style={styles.inlineErrorBannerText}>{formTitleError}</Text>
+            </View>
+          )}
           {mode === 'recipe' && (
             <>
               <Text style={styles.formSectionTitle}>
@@ -744,6 +783,9 @@ export default function StudioScreen() {
                     contentFit="cover"
                   />
                   <ApplePressable
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Quitar fotografía de la receta"
                     onPress={() => setRImageUrl('')}
                     style={styles.removePreviewBtn}>
                     <Ionicons name="close-circle" size={22} color="#FFFFFF" />
@@ -751,18 +793,25 @@ export default function StudioScreen() {
                 </View>
               ) : null}
 
+              <Text style={styles.miniLabel}>Título del plato *</Text>
               <TextInput
                 value={rTitle}
-                onChangeText={setRTitle}
-                placeholder="Título del plato (ej. Lubina a 56 °C con hinojo)"
+                onChangeText={(txt) => {
+                  setRTitle(txt);
+                  if (txt.trim()) setFormTitleError(null);
+                }}
+                placeholder="Ej. Lubina a 56 °C con hinojo"
                 placeholderTextColor={AppleTheme.colors.textTertiary}
+                accessibilityLabel="Título del plato"
                 style={styles.input}
               />
+              <Text style={styles.miniLabel}>Subtítulo o técnica principal</Text>
               <TextInput
                 value={rSubtitle}
                 onChangeText={setRSubtitle}
-                placeholder="Subtítulo o técnica principal"
+                placeholder="Ej. Cocción en Roner y emulsión de cítricos"
                 placeholderTextColor={AppleTheme.colors.textTertiary}
+                accessibilityLabel="Subtítulo o técnica principal"
                 style={styles.input}
               />
 
@@ -1158,7 +1207,7 @@ export default function StudioScreen() {
             <Ionicons name="add-circle" size={19} color="#FFFFFF" />
             <Text style={styles.submitBtnText}>Guardar en Robertito´s CookBook</Text>
           </ApplePressable>
-        </View>
+        </Animated.View>
 
         {/* Estado de Firebase Firestore Always-On */}
         <View style={styles.firebaseCard}>
@@ -1175,7 +1224,7 @@ export default function StudioScreen() {
               <Text
                 style={[
                   styles.fbBadgeText,
-                  fbInfo.configured && { color: '#1A7F2B' },
+                  fbInfo.configured && { color: AppleTheme.colors.successText },
                 ]}>
                 {fbInfo.configured ? 'Conectado' : 'Local + Cloud Ready'}
               </Text>
@@ -1243,7 +1292,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 20,
+    width: '100%',
+    maxWidth: AppleTheme.layout.maxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: AppleTheme.spacing.xl,
     paddingTop: 14,
     paddingBottom: 42,
   },
@@ -1253,15 +1305,15 @@ const styles = StyleSheet.create({
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
-    color: AppleTheme.colors.accentWarm,
+    color: AppleTheme.colors.accentWarmText,
     letterSpacing: 0.8,
     marginBottom: 4,
   },
   title: {
+    fontFamily: AppleTheme.fonts.displayBold,
     fontSize: 31,
-    fontWeight: '700',
     color: AppleTheme.colors.textPrimary,
-    letterSpacing: -0.8,
+    letterSpacing: -0.6,
   },
   subtitle: {
     fontSize: 14.5,
@@ -1474,42 +1526,42 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginBottom: 14,
     padding: 12,
     borderRadius: AppleTheme.radius.md,
     backgroundColor: AppleTheme.colors.accentWarmSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: AppleTheme.colors.accentWarmBorder,
   },
   feedbackText: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '600',
-    color: AppleTheme.colors.accentWarm,
-    lineHeight: 18,
+    color: AppleTheme.colors.accentWarmText,
+    lineHeight: 18.5,
   },
-  segmentedControl: {
-    flexDirection: 'row',
-    backgroundColor: AppleTheme.colors.pillBg,
-    borderRadius: AppleTheme.radius.sm,
-    padding: 3,
+  segmentWrap: {
     marginBottom: 16,
   },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 10,
+  inlineErrorBanner: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    padding: 11,
+    borderRadius: AppleTheme.radius.sm,
+    backgroundColor: AppleTheme.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: AppleTheme.colors.dangerBorder,
+    marginBottom: 4,
   },
-  segmentBtnActive: {
-    backgroundColor: AppleTheme.colors.surface,
-    ...AppleTheme.shadow.card,
-  },
-  segmentText: {
+  inlineErrorBannerText: {
+    flex: 1,
     fontSize: 12.5,
     fontWeight: '600',
-    color: AppleTheme.colors.textSecondary,
-  },
-  segmentTextActive: {
-    color: AppleTheme.colors.textPrimary,
-    fontWeight: '700',
+    color: AppleTheme.colors.dangerText,
   },
   formCard: {
     backgroundColor: AppleTheme.colors.surface,
